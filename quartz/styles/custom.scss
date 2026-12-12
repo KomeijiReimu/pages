@@ -14,36 +14,47 @@
 @keyframes reading-cue {
   to {
     --reading-tint: 0%;
+    // Switch ink halfway through the fade, restoring each link or code token's own color.
+    --reading-ink: currentColor;
   }
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  [data-reading-target] {
+[data-reading-target] {
+  --reading-ink: #122029;
+  --reading-mark: color-mix(in srgb, #ffc247 var(--reading-tint), transparent);
+
+  @media (prefers-reduced-motion: no-preference) {
     animation: reading-cue 400ms ease-out 1.4s forwards;
   }
 }
 
 ::highlight(quartz-hit) {
-  background-color: color-mix(
-    in srgb,
-    var(--tertiary) calc(var(--reading-tint) * 0.55),
-    transparent
-  );
+  color: var(--reading-ink, currentColor);
+  background-color: var(--reading-mark);
 }
 
 [data-reading-target="block"] {
-  --cue: color-mix(in srgb, var(--tertiary) calc(var(--reading-tint) * 0.23), transparent);
-  background-image: linear-gradient(var(--cue), transparent);
-  background-repeat: no-repeat;
-  background-size: 100% 4rem;
-}
+  position: relative;
+  isolation: isolate;
 
-blockquote[data-reading-target="block"] {
-  border-inline-start-color: color-mix(
-    in srgb,
-    var(--secondary) var(--reading-tint),
-    var(--lightgray)
-  );
+  &::after {
+    --edge: color-mix(in srgb, var(--komei-accent-amber) var(--reading-tint), transparent);
+    --wash: color-mix(in srgb, var(--reading-mark) 36%, transparent);
+    content: "";
+    position: absolute;
+    inset: 0 auto auto -0.6rem;
+    z-index: -1;
+    pointer-events: none;
+    box-sizing: border-box;
+    width: min(100%, 32rem);
+    height: min(100%, 3.5rem);
+    border-left: 0.25rem solid var(--edge);
+    background: linear-gradient(90deg, var(--wash), transparent);
+  }
+
+  &:is(pre, blockquote)::after {
+    left: 0;
+  }
 }
 
 // A cold document can be positioned by the browser before the router loads.
