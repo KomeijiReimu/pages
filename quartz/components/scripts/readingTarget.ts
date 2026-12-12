@@ -77,7 +77,9 @@ export function readingTarget(doc: Document, hash: string, signal: AbortSignal) 
       // A real author-supplied ID always takes precedence over the search format.
       target = doc.getElementById(id)
       if (!target && hit) {
-        const block = doc.querySelector<HTMLElement>(`article [data-qs="${hit.block}"]`)
+        const block = doc.querySelector<HTMLElement>(
+          `.article-title[data-qs="${hit.block}"], article [data-qs="${hit.block}"]`,
+        )
         if (block) range = matchRange(block, hit)
         const heading = hit.heading && doc.getElementById(anchorId(hit.heading))
         target = range ? block : heading || block

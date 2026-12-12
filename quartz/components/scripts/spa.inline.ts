@@ -235,6 +235,10 @@ async function commitHeavyRoute(html: Document) {
     await micromorph(document.body, html.body)
   } else {
     document.body.dataset.slug = html.body.dataset.slug
+    for (const key of ["notePage", "noteTitleMerged"]) {
+      if (html.body.dataset[key] === "true") document.body.dataset[key] = "true"
+      else delete document.body.dataset[key]
+    }
     document.body.className = html.body.className
     document.body.classList.add("komei-route-heavy-page")
     currentRoot.replaceWith(nextRoot)

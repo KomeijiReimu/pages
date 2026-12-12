@@ -4797,3 +4797,8 @@ body.komei-page-is-leaving .sidebar.right {
 .komei-top-nav__links a.is-active-transition {
   box-shadow: none;
 }
+
+body[data-note-title-merged] .article-title > a[role="anchor"] {
+  color: inherit;
+  background: none;
+}

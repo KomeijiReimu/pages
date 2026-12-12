@@ -11,6 +11,8 @@ import { GlobalConfiguration } from "../cfg"
 import { i18n } from "../i18n"
 import { styleText } from "util"
 import { markSearchBlocks } from "../util/search/extract"
+import { takeNoteTitle } from "./ArticleTitle"
+import { isKomeiArticlePage } from "../komeijireimu.config"
 
 interface RenderComponents {
   head: QuartzComponent
@@ -24,7 +26,7 @@ interface RenderComponents {
 }
 
 const headerRegex = new RegExp(/h[1-6]/)
-const assetVersion = "komei-local-katex-1"
+const assetVersion = "komei-reading-2"
 
 function versionedAsset(fileName: string): string {
   return `/${fileName.replace(/^\/+/, "")}?v=${assetVersion}`
@@ -242,6 +244,10 @@ export function renderPage(
   // for the file cached in contentMap in build.ts
   const root = clone(componentData.tree) as Root
   markSearchBlocks(root)
+  const notePage = slug.startsWith("notes/") && isKomeiArticlePage(slug)
+  const noteTitle = notePage
+    ? takeNoteTitle(root, componentData.fileData.frontmatter?.title)
+    : undefined
   const visited = new Set<FullSlug>([slug])
   renderTranscludes(root, cfg, slug, componentData, visited)
 
@@ -282,7 +288,11 @@ export function renderPage(
   const doc = (
     <html lang={lang} dir={direction}>
       <Head {...componentData} />
-      <body data-slug={slug}>
+      <body
+        data-slug={slug}
+        data-note-page={notePage ? "true" : undefined}
+        data-note-title-merged={noteTitle ? "true" : undefined}
+      >
         <div class="komei-background-layer" aria-hidden="true" />
         <div id="quartz-root" class="page">
           <Body {...componentData}>
@@ -296,7 +306,7 @@ export function renderPage(
                 </Header>
                 <div class="popover-hint">
                   {beforeBody.map((BodyComponent) => (
-                    <BodyComponent {...componentData} />
+                    <BodyComponent {...componentData} noteTitle={noteTitle} />
                   ))}
                 </div>
               </div>

@@ -2,7 +2,7 @@ import { ComponentType, JSX } from "preact"
 import { StaticResources, StringResource } from "../util/resources"
 import { QuartzPluginData } from "../plugins/vfile"
 import { GlobalConfiguration } from "../cfg"
-import { Node } from "hast"
+import { Element, Node } from "hast"
 import { BuildCtx } from "../util/ctx"
 import type { GalleryPhoto } from "../util/gallery"
 
@@ -13,6 +13,7 @@ export type QuartzComponentProps = {
   cfg: GlobalConfiguration
   children: (QuartzComponent | JSX.Element)[]
   tree: Node
+  noteTitle?: Element
   allFiles: QuartzPluginData[]
   galleryPhotos?: GalleryPhoto[]
   displayClass?: "mobile-only" | "desktop-only"
