@@ -212,7 +212,7 @@ a {
       grid-template-areas: #{map.get($mobileGrid, templateAreas)};
     }
 
-    @media all and not ($desktop) {
+    @media all and ($compact) {
       padding: 0 1rem;
     }
     @media all and ($mobile) {
@@ -255,7 +255,7 @@ a {
         margin-left: inherit;
         margin-right: inherit;
       }
-      @media all and not ($desktop) {
+      @media all and ($compact) {
         position: initial;
         height: unset;
         width: 100%;
@@ -273,6 +273,16 @@ a {
         }
       }
     }
+    // Empty navigation must not create a viewport-height row on directory pages.
+    & > .sidebar:empty,
+    & > .sidebar.left:has(> .spacer:only-child) {
+      display: none;
+    }
+
+    & > .center {
+      grid-column: grid-center;
+    }
+
     & .page-header,
     & .page-footer {
       margin-top: 1rem;
@@ -313,7 +323,7 @@ a {
       margin-left: 0;
     }
 
-    @media all and not ($desktop) {
+    @media all and ($compact) {
       & .sidebar {
         position: initial;
         height: auto;

@@ -25,6 +25,7 @@ const wait = (expression: string) => browser("wait", "--fn", expression)
 const open = (view: "toc" | "explorer" = "toc") => {
   browser("click", ".reading-tools__entry")
   wait('document.querySelector("dialog.reading-drawer[open]")')
+  check('document.documentElement.hasAttribute("data-reader-drawer-open")', "notify the tool bar")
   // The sheet starts 24px below the viewport. Measure its resting geometry.
   wait('getComputedStyle(document.querySelector(".reading-drawer__panel")).transform === "none"')
   evaluate(
@@ -34,8 +35,8 @@ const open = (view: "toc" | "explorer" = "toc") => {
 const closed = () => {
   check('!document.querySelector("dialog.reading-drawer[open]")', "drawer must close")
   check(
-    '!document.documentElement.classList.contains("reading-drawer-open")',
-    "lock class must clear",
+    '!document.documentElement.matches(".reading-drawer-open, [data-reader-drawer-open]")',
+    "lock and toolbar state must clear",
   )
   check('document.body.style.position !== "fixed"', "body lock must clear")
   check(
@@ -120,11 +121,14 @@ test("reading drawers: mobile, lifecycle, anchors and desktop", { skip: !article
         }
         browser("press", "Shift+Tab")
         check(
-          'document.querySelector("dialog").contains(document.activeElement)',
+          'document.querySelector("dialog.reading-drawer:modal").contains(document.activeElement)',
           "reverse Tab is trapped",
         )
         browser("press", "Tab")
-        check('document.querySelector("dialog").contains(document.activeElement)', "Tab is trapped")
+        check(
+          'document.querySelector("dialog.reading-drawer:modal").contains(document.activeElement)',
+          "Tab is trapped",
+        )
         browser("press", "Escape")
         closed()
         check('document.activeElement.matches(".reading-tools__entry")', "restore entry focus")
@@ -139,6 +143,27 @@ test("reading drawers: mobile, lifecycle, anchors and desktop", { skip: !article
         closed()
       })
     }
+    await t.test("search can take over synchronously and prevents reopening", () => {
+      open()
+      evaluate(`
+        const root = document.documentElement
+        const drawer = document.querySelector("dialog.reading-drawer")
+        const entry = document.querySelector(".reading-tools__entry")
+        document.dispatchEvent(new Event("komei:close-drawer"))
+        if (drawer.open || root.hasAttribute("data-reader-drawer-open") || document.body.style.position === "fixed") {
+          throw new Error("drawer must release the lock before search opens")
+        }
+        root.setAttribute("data-search-open", "")
+        try {
+          if (entry.checkVisibility()) throw new Error("hide the entry while searching")
+          entry.click()
+          if (drawer.open) throw new Error("ignore clicks while searching")
+        } finally {
+          root.removeAttribute("data-search-open")
+        }
+      `)
+      closed()
+    })
     await t.test("TOC anchor closes and unlocks before heading navigation", () => {
       open()
       check(
@@ -189,14 +214,25 @@ test("reading drawers: mobile, lifecycle, anchors and desktop", { skip: !article
         )
         closed()
       }
-      browser("set", "viewport", "1000", "900")
-      closed()
+      for (const width of [1000, 1199, 1200]) {
+        browser("set", "viewport", String(width), "900")
+        closed()
+        check(
+          'document.querySelector(".reading-tools__entry").checkVisibility() && !document.querySelector(".explorer").checkVisibility() && !document.querySelector(".toc").checkVisibility() && document.documentElement.scrollWidth <= innerWidth',
+          `${width}px: only the compact entry, no overflowing sidebar`,
+        )
+      }
       open()
       check(
-        'document.querySelector("dialog[open] .toc-content")?.checkVisibility() && !document.querySelector(".reading-drawer__tabs [data-reading-view=explorer]")?.checkVisibility()',
-        "intermediate widths expose only TOC",
+        'document.querySelector("dialog[open] .toc-content")?.checkVisibility() && document.querySelector(".reading-drawer__tabs [data-reading-view=explorer]")?.checkVisibility()',
+        "tablet readers can switch from TOC to explorer",
       )
-      browser("set", "viewport", "1280", "900")
+      browser("click", ".reading-drawer__tabs [data-reading-view=explorer]")
+      check(
+        'document.querySelector("dialog[open] .explorer-content")?.checkVisibility()',
+        "explorer is usable at the upper compact breakpoint",
+      )
+      browser("set", "viewport", "1201", "900")
       wait('!document.querySelector("dialog[open]")')
       closed()
       check(
@@ -205,8 +241,8 @@ test("reading drawers: mobile, lifecycle, anchors and desktop", { skip: !article
       )
       check('document.querySelector(".toc-content").closest(".toc")', "restore desktop TOC")
       check(
-        '!document.querySelector(".reading-tools__entry")?.checkVisibility()',
-        "no entry on desktop",
+        '!document.querySelector(".reading-tools__entry")?.checkVisibility() && document.querySelector(".desktop-explorer").checkVisibility() && document.querySelector(".toc-header").checkVisibility()',
+        "1201px: both sidebars replace the compact entry",
       )
       browser("click", ".desktop-explorer")
       check(
@@ -233,6 +269,7 @@ test("reading drawers: mobile, lifecycle, anchors and desktop", { skip: !article
       () => {
         const nextPath = new URL(nextArticle!).pathname
         const originalPath = new URL(article!).pathname
+        const originalSlug = browser("get", "attr", "body", "data-slug").trim()
         open("explorer")
         evaluate(
           `window.drawerSpaMarker=true; const a=[...document.querySelectorAll(".reading-drawer__body a[data-for]")].find(a=>a.pathname===${JSON.stringify(nextPath)}); if (!a) throw new Error("next article is missing from explorer"); a.id="drawer-test-next"`,
@@ -251,8 +288,9 @@ test("reading drawers: mobile, lifecycle, anchors and desktop", { skip: !article
         browser("press", "Escape")
         closed()
         browser("back")
+        // The URL can revert before the old article and its toolbar are replaced.
         wait(
-          `location.pathname === ${JSON.stringify(originalPath)} && document.querySelector(".reading-tools__entry")?.checkVisibility()`,
+          `location.pathname === ${JSON.stringify(originalPath)} && document.body?.dataset.slug === ${JSON.stringify(originalSlug)} && document.querySelector(".reading-tools__entry:enabled")?.checkVisibility()`,
         )
         closed()
         check(

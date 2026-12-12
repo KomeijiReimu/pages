@@ -46,24 +46,36 @@ ul.toc-content.overflow {
   max-height: min(66vh, calc(100vh - 13rem));
   overflow-y: auto;
   overscroll-behavior: contain;
-  list-style: none;
   padding-bottom: 7rem;
   scrollbar-gutter: stable;
 
+  &.collapsed {
+    display: none;
+  }
+
   & > li > a {
-    color: var(--dark);
-    opacity: 0.35;
-    transition:
-      0.5s ease opacity,
-      0.3s ease color;
+    position: relative;
+    display: block;
+    padding: 0.22rem 0 0.22rem 0.7rem;
+    color: color-mix(in srgb, var(--darkgray) 86%, var(--gray));
+    font-size: 0.925rem;
+    font-weight: $normalWeight;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+    transition: color var(--komei-motion);
+
     &.in-view {
-      opacity: 0.75;
+      color: var(--dark);
+    }
+
+    &:is(:hover, :focus-visible) {
+      color: var(--secondary);
     }
   }
 
   @for $i from 0 through 6 {
     & .depth-#{$i} {
-      padding-left: calc(1rem * #{$i});
+      padding-inline-start: 0.8rem * $i;
     }
   }
 }

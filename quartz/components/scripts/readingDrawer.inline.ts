@@ -11,6 +11,8 @@ function setupReadingDrawers() {
   disposeReadingDrawers?.()
   const triggers = [...document.querySelectorAll<HTMLButtonElement>("[data-reading-drawer]")]
   if (!triggers.length) return
+  const source = (view: ReadingView) =>
+    triggers.find((trigger) => trigger.dataset.readingDrawer === view)
 
   const tools = document.createElement("nav")
   tools.className = "reading-tools"
@@ -19,6 +21,8 @@ function setupReadingDrawers() {
   entry.type = "button"
   entry.className = "reading-tools__entry"
   entry.textContent = "目录"
+  const icon = (source("toc") ?? source("explorer"))?.querySelector("svg")
+  if (icon) entry.prepend(icon.cloneNode(true))
   entry.setAttribute("aria-haspopup", "dialog")
   entry.setAttribute("aria-controls", "reading-drawer")
   entry.setAttribute("aria-expanded", "false")
@@ -61,7 +65,7 @@ function setupReadingDrawers() {
   const closeButton = dialog.querySelector<HTMLButtonElement>(".reading-drawer__close")!
   const panel = dialog.querySelector<HTMLElement>(".reading-drawer__panel")!
   const mobile = window.matchMedia("(max-width: 800px)")
-  const compact = window.matchMedia("(max-width: 1199px)")
+  const compact = window.matchMedia("(max-width: 1200px)")
   const tabs = dialog.querySelector<HTMLElement>(".reading-drawer__tabs")!
   const viewButtons = [...tabs.querySelectorAll<HTMLButtonElement>("[data-reading-view]")]
   const route = location.pathname + location.search
@@ -70,13 +74,10 @@ function setupReadingDrawers() {
     positions: { toc: 0, explorer: 0 },
   }
   readingPageState.set(route, memory)
-  const source = (view: ReadingView) =>
-    triggers.find((trigger) => trigger.dataset.readingDrawer === view)
   const available = (view: ReadingView) => {
     const trigger = source(view)
     return Boolean(
       trigger &&
-      (view === "toc" || mobile.matches) &&
       !trigger.classList.contains("hide-until-loaded") &&
       document.getElementById(trigger.getAttribute("aria-controls") ?? ""),
     )
@@ -103,6 +104,7 @@ function setupReadingDrawers() {
       if (!element.getAttribute("style")) element.removeAttribute("style")
     }
     document.documentElement.classList.remove("reading-drawer-open")
+    document.documentElement.removeAttribute("data-reader-drawer-open")
     window.scrollTo({ left: saved.x, top: saved.y, behavior: "instant" })
   }
 
@@ -151,8 +153,7 @@ function setupReadingDrawers() {
       ...content.querySelectorAll<HTMLElement>(".overflow"),
     ].map((element) => [element, element.scrollTop])
     active = { view, trigger, content, home, attributes, scrollPositions }
-    // Tablet's TOC-only view must not erase the reader's mobile selection.
-    if (mobile.matches) memory.view = view
+    memory.view = view
     content.removeAttribute("inert")
     content.removeAttribute("aria-hidden")
     if (content.hasAttribute("aria-expanded")) content.setAttribute("aria-expanded", "true")
@@ -176,9 +177,9 @@ function setupReadingDrawers() {
   function syncTools() {
     const hasToc = Boolean(source("toc"))
     const hasExplorer = Boolean(source("explorer"))
-    tools.hidden = !compact.matches || (!hasToc && (!mobile.matches || !hasExplorer))
+    tools.hidden = !compact.matches
     entry.disabled = !available("toc") && !available("explorer")
-    tabs.hidden = !mobile.matches || !hasToc || !hasExplorer
+    tabs.hidden = !hasToc || !hasExplorer
     for (const button of viewButtons) {
       const view = button.dataset.readingView as ReadingView
       button.disabled = !available(view)
@@ -191,11 +192,10 @@ function setupReadingDrawers() {
   }
 
   function open() {
-    if (!compact.matches) return
+    if (!compact.matches || document.documentElement.hasAttribute("data-search-open")) return
     if (dialog.open) return close()
     syncTools()
-    const preferred = mobile.matches ? memory.view : "toc"
-    const view = available(preferred) ? preferred : available("toc") ? "toc" : "explorer"
+    const view = available(memory.view) ? memory.view : available("toc") ? "toc" : "explorer"
     if (!available(view)) return
     scroll = {
       x: window.scrollX,
@@ -218,6 +218,7 @@ function setupReadingDrawers() {
       }),
     }
     document.documentElement.classList.add("reading-drawer-open")
+    document.documentElement.setAttribute("data-reader-drawer-open", "")
     document.documentElement.style.overflow = "hidden"
     Object.assign(document.body.style, {
       position: "fixed",
@@ -355,6 +356,7 @@ function setupReadingDrawers() {
   for (const name of ["popstate", "hashchange", "pagehide", "pageshow"])
     window.addEventListener(name, onReset)
   document.addEventListener("prenav", onReset)
+  document.addEventListener("komei:close-drawer", onReset)
   document.addEventListener("quartz:scroll-capture", onScrollCapture)
   // Explorer binds folder handlers only after its async index is ready. Keep
   // its real nodes at home until that existing readiness flag is removed.
@@ -375,6 +377,7 @@ function setupReadingDrawers() {
     for (const name of ["popstate", "hashchange", "pagehide", "pageshow"])
       window.removeEventListener(name, onReset)
     document.removeEventListener("prenav", onReset)
+    document.removeEventListener("komei:close-drawer", onReset)
     document.removeEventListener("quartz:scroll-capture", onScrollCapture)
   }
   window.addCleanup(disposeReadingDrawers)

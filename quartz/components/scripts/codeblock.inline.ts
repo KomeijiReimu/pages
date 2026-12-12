@@ -593,7 +593,9 @@
   }
 
   function setupImageDetailTargets() {
-    for (const img of document.querySelectorAll<HTMLImageElement>("article img[src]")) {
+    for (const img of document.querySelectorAll<HTMLImageElement>(
+      "article img[src]:not(.komei-home-gallery__avatar), .komei-home-gallery figure img[src]",
+    )) {
       if (
         isInteractiveImage(img) ||
         img.classList.contains("komei-image-loading") ||
@@ -871,7 +873,9 @@
     const onImageOpen = (event: Event) => {
       const target = event.target as Element | null
       if (!(target instanceof Element)) return
-      const img = target?.closest<HTMLImageElement>("article img.komei-image-detail-target")
+      const img = target?.closest<HTMLImageElement>(
+        "article img.komei-image-detail-target:not(.komei-home-gallery__avatar), .komei-home-gallery figure img.komei-image-detail-target",
+      )
       if (!img) return
       if (
         event instanceof MouseEvent &&

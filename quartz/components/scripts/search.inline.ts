@@ -6,30 +6,26 @@ const searchDebounceMs = 140
 const numSearchResults = 8
 const numTagResults = 5
 
-// Match literal text, never interpret a query as HTML or a regular expression.
+// Match the original string like the worker: lowercasing İ would shift every
+// subsequent position. Escape all punctuation before matching literal phrases.
 function highlightedText(text: string, query: string): DocumentFragment {
   const fragment = document.createDocumentFragment()
-  const terms = query.toLowerCase().split(/\s+/).filter(Boolean)
-  const lower = text.toLowerCase()
+  if (!query) {
+    fragment.append(text)
+    return fragment
+  }
+  const terms = [...new Set([query, ...query.split(/\s+/u)])]
+    .sort((a, b) => b.length - a.length)
+    .map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
   let cursor = 0
-  while (cursor < text.length) {
-    let start = text.length
-    let length = 0
-    for (const term of terms) {
-      const index = lower.indexOf(term, cursor)
-      if (index !== -1 && (index < start || (index === start && term.length > length))) {
-        start = index
-        length = term.length
-      }
-    }
-    fragment.append(document.createTextNode(text.slice(cursor, start)))
-    if (!length) break
+  for (const match of text.matchAll(new RegExp(terms.join("|"), "giu"))) {
     const span = document.createElement("span")
     span.className = "highlight"
-    span.textContent = text.slice(start, start + length)
-    fragment.append(span)
-    cursor = start + length
+    span.textContent = match[0]
+    fragment.append(text.slice(cursor, match.index), span)
+    cursor = match.index + match[0].length
   }
+  fragment.append(text.slice(cursor))
   return fragment
 }
 
@@ -41,12 +37,14 @@ function queryParts(query: string) {
 }
 
 function setupSearch(searchElement: Element, currentSlug: FullSlug) {
-  const container = searchElement.querySelector<HTMLElement>(".search-container")
+  const container = searchElement.querySelector<HTMLDialogElement>("dialog.search-container")
   const searchButton = searchElement.querySelector<HTMLButtonElement>(".search-button")
+  const closeButton = searchElement.querySelector<HTMLButtonElement>(".search-close")
   const searchBar = searchElement.querySelector<HTMLInputElement>(".search-bar")
   const searchLayout = searchElement.querySelector<HTMLElement>(".search-layout")
-  if (!container || !searchButton || !searchBar || !searchLayout) return () => {}
-  const sidebar = container.closest<HTMLElement>(".sidebar")
+  if (!container || !searchButton || !closeButton || !searchBar || !searchLayout) return () => {}
+  const root = document.documentElement
+  const viewport = window.visualViewport
   const results = document.createElement("div")
   results.className = "results-container"
   results.setAttribute("aria-live", "polite")
@@ -61,6 +59,7 @@ function setupSearch(searchElement: Element, currentSlug: FullSlug) {
   let composing = false
   let debounce: number | undefined
   let currentHover: HTMLAnchorElement | null = null
+  let returnTo: HTMLElement | null = null
   let currentQuery = ""
   let hits = new WeakMap<HTMLAnchorElement, SearchHit>()
 
@@ -71,6 +70,8 @@ function setupSearch(searchElement: Element, currentSlug: FullSlug) {
   }
 
   function clearResults() {
+    if (container!.open && searchLayout!.contains(document.activeElement))
+      searchBar!.focus({ preventScroll: true })
     currentHover = null
     hits = new WeakMap()
     results.replaceChildren()
@@ -78,49 +79,66 @@ function setupSearch(searchElement: Element, currentSlug: FullSlug) {
     searchLayout!.setAttribute("aria-busy", "false")
   }
 
-  function hideSearch(restoreFocus = true) {
-    invalidate()
-    composing = false
-    container!.classList.remove("active")
-    searchBar!.value = ""
-    currentQuery = ""
-    if (sidebar) sidebar.style.zIndex = ""
-    clearResults()
-    searchLayout!.classList.remove("display-results")
-    if (restoreFocus) searchButton!.focus({ preventScroll: true })
+  // Mobile keyboards often resize only the visual viewport, not 100dvh.
+  function fitViewport() {
+    if (!viewport) return
+    container!.style.setProperty("--search-height", `${viewport.height}px`)
+    container!.style.setProperty("--search-top", `${viewport.offsetTop}px`)
   }
 
-  function showSearch(tags = false) {
+  function hideSearch(restoreFocus = true) {
+    if (!container!.classList.contains("active")) return
+    invalidate()
+    composing = false
+    viewport?.removeEventListener("resize", fitViewport)
+    viewport?.removeEventListener("scroll", fitViewport)
+    container!.classList.remove("active")
+    root.removeAttribute("data-search-open")
+    searchButton!.setAttribute("aria-expanded", "false")
+    if (container!.open) container!.close()
+    searchBar!.value = ""
+    currentQuery = ""
+    clearResults()
+    searchLayout!.classList.remove("display-results")
+    if (restoreFocus) {
+      const target = returnTo?.isConnected && returnTo.checkVisibility() ? returnTo : searchButton!
+      target.focus({ preventScroll: true })
+    }
+    returnTo = null
+  }
+
+  function showSearch(tags = false, opener?: HTMLElement) {
+    if (root.hasAttribute("data-search-open")) return
+    document.dispatchEvent(new CustomEvent("komei:close-drawer", { detail: {} }))
+    const active = document.activeElement
+    returnTo = opener ?? (active instanceof HTMLElement && active !== document.body ? active : null)
     invalidate()
     clearResults()
     currentQuery = tags ? "#" : ""
     searchBar!.value = currentQuery
-    if (sidebar) sidebar.style.zIndex = "1"
-    container!.classList.add("active")
     searchLayout!.classList.remove("display-results")
-    searchBar!.focus()
+    fitViewport()
+    container!.showModal()
+    container!.classList.add("active")
+    root.setAttribute("data-search-open", "")
+    searchButton!.setAttribute("aria-expanded", "true")
+    viewport?.addEventListener("resize", fitViewport)
+    viewport?.addEventListener("scroll", fitViewport)
+    searchBar!.focus({ preventScroll: true })
     if (tags) queueSearch()
   }
 
   function statusCard(title: string, description: string, retry = false) {
     clearResults()
-    const card = document.createElement(retry ? "a" : "div")
+    const card = document.createElement(retry ? "button" : "div")
     card.className = "result-card no-match"
-    if (card instanceof HTMLAnchorElement) {
-      card.href = "#search-retry"
+    if (card instanceof HTMLButtonElement) {
+      card.type = "button"
       card.setAttribute("role", "button")
-      card.addEventListener("click", (event) => {
-        event.preventDefault()
-        event.stopPropagation() // Retry is local UI, not a hash/SPA navigation.
+      card.addEventListener("click", () => {
         resetSearchClient()
         queueSearch()
-        searchBar!.focus()
-      })
-      card.addEventListener("keydown", (event) => {
-        if (event.key === " ") {
-          event.preventDefault()
-          card.click()
-        }
+        searchBar!.focus({ preventScroll: true })
       })
     } else card.setAttribute("role", "status")
     const heading = document.createElement("h3")
@@ -193,6 +211,23 @@ function setupSearch(searchElement: Element, currentSlug: FullSlug) {
     const title = document.createElement("h3")
     title.className = "card-title"
     title.append(highlightedText(hit.title, text))
+    const folders = hit.slug.split("/").slice(0, -1)
+    if (folders[0] === "notes" && folders.length > 1) folders.shift()
+    else if (folders[0] === "notes") folders[0] = "专题"
+    else if (folders[0] === "posts") folders[0] = "随笔"
+    if (folders.length) {
+      const path = document.createElement("span")
+      path.className = "card-path"
+      path.title = folders.join(" / ")
+      const parent = folders.pop()!
+      if (folders.length) {
+        const ancestors = document.createElement("span")
+        ancestors.textContent = folders.join(" / ")
+        path.append(ancestors, " / ")
+      }
+      path.append(parent)
+      card.append(path)
+    }
     card.append(title)
     if (tag !== undefined && !text && hit.tags.length) {
       const tags = document.createElement("ul")
@@ -209,10 +244,21 @@ function setupSearch(searchElement: Element, currentSlug: FullSlug) {
     }
     const description = document.createElement("p")
     description.className = "card-description"
-    description.append(highlightedText(hit.snippet, text))
+    // A hit near the end of a document can be the last word of its 200-character
+    // snippet. Start the mobile excerpt close to the precise primary occurrence.
+    const primary = hit.matches?.find((match) => match.hash === hit.primary)
+    if (primary) {
+      const before = [...hit.preview.slice(0, primary.start)]
+      const lead = before.slice(-14).join("")
+      const excerpt = lead + hit.preview.slice(primary.start, primary.end + 180)
+      if (before.length > 14) description.append("…")
+      description.append(highlightedText(excerpt, text))
+    } else description.append(highlightedText(hit.snippet, text))
     card.append(description)
     hits.set(card, hit)
-    card.addEventListener("mouseenter", () => selectResult(card))
+    card.addEventListener("mouseenter", () => {
+      if (!preview?.contains(document.activeElement)) selectResult(card)
+    })
     card.addEventListener("focus", () => selectResult(card))
     return card
   }
@@ -264,6 +310,7 @@ function setupSearch(searchElement: Element, currentSlug: FullSlug) {
   }
 
   function queueSearch() {
+    if (!container!.open) return
     window.clearTimeout(debounce)
     const sequence = ++querySequence
     const instance = epoch
@@ -279,10 +326,11 @@ function setupSearch(searchElement: Element, currentSlug: FullSlug) {
   }
 
   function shortcutHandler(event: KeyboardEvent) {
-    if (event.isComposing || composing) return
-    const open = container!.classList.contains("active")
+    if (event.key !== "Tab" && (event.isComposing || composing)) return
+    const open = container!.open
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
       event.preventDefault()
+      event.stopImmediatePropagation()
       if (open) hideSearch()
       else showSearch(event.shiftKey)
       return
@@ -290,12 +338,31 @@ function setupSearch(searchElement: Element, currentSlug: FullSlug) {
     if (!open) return
     if (event.key === "Escape") {
       event.preventDefault()
+      event.stopImmediatePropagation()
       hideSearch()
       return
     }
     const cards = [...results.querySelectorAll<HTMLAnchorElement>("a.result-card:not(.no-match)")]
-    // The retry button keeps its native Enter/Tab behavior.
     const active = document.activeElement
+    if (event.key === "Tab") {
+      event.preventDefault()
+      if (active instanceof HTMLAnchorElement && results.contains(active)) selectResult(active)
+      const links = preview?.offsetWidth
+        ? [...preview.querySelectorAll<HTMLAnchorElement>("a[href]")]
+        : []
+      // Tab explores the selected note (or all cards on mobile). Keep a closed
+      // loop even before a query, during loading, and on empty/error screens.
+      const stops: HTMLElement[] = [searchBar!]
+      if (links.length && currentHover) stops.push(currentHover, ...links)
+      else stops.push(...cards)
+      const retry = results.querySelector("button")
+      if (retry) stops.push(retry)
+      stops.push(closeButton!)
+      const index = stops.findIndex((stop) => stop === active)
+      const next = index < 0 ? 0 : (index + (event.shiftKey ? -1 : 1) + stops.length) % stops.length
+      stops[next].focus()
+      return
+    }
     if (!cards.length || active instanceof HTMLButtonElement) return
     if (event.key === "Enter") {
       if (active instanceof HTMLAnchorElement && searchLayout!.contains(active)) return
@@ -311,21 +378,6 @@ function setupSearch(searchElement: Element, currentSlug: FullSlug) {
           altKey: event.altKey,
         }),
       )
-    } else if (event.key === "Tab") {
-      event.preventDefault()
-      if (active instanceof HTMLAnchorElement && results.contains(active)) selectResult(active)
-      const links = preview?.offsetWidth
-        ? [...preview.querySelectorAll<HTMLAnchorElement>("a[href]")]
-        : []
-      // Arrow keys switch results. Tab explores the selected note, or all cards on mobile.
-      const stops = links.length
-        ? [searchBar!, currentHover ?? cards[0], ...links]
-        : [searchBar!, ...cards]
-      const index = Math.max(
-        0,
-        stops.findIndex((stop) => stop === active),
-      )
-      stops[(index + (event.shiftKey ? -1 : 1) + stops.length) % stops.length].focus()
     } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault()
       const selected = preview?.contains(active) ? currentHover : active
@@ -338,7 +390,7 @@ function setupSearch(searchElement: Element, currentSlug: FullSlug) {
     }
   }
 
-  const onButton = () => showSearch()
+  const onButton = () => showSearch(false, searchButton)
   const onInput = () => queueSearch()
   const onCompositionStart = () => {
     composing = true
@@ -350,28 +402,41 @@ function setupSearch(searchElement: Element, currentSlug: FullSlug) {
     queueSearch()
   }
   const onOutside = (event: MouseEvent) => {
-    if (event.target === container && container.classList.contains("active")) hideSearch()
+    if (event.target === container) hideSearch()
   }
+  const onCancel = (event: Event) => {
+    event.preventDefault()
+    if (!composing) hideSearch()
+  }
+  const onClose = () => {
+    if (!container.open) hideSearch()
+  }
+  const onDismiss = () => hideSearch()
   const onNavigate = () => hideSearch(false)
-  searchButton.addEventListener("click", onButton)
-  searchBar.addEventListener("input", onInput)
-  searchBar.addEventListener("compositionstart", onCompositionStart)
-  searchBar.addEventListener("compositionend", onCompositionEnd)
-  searchLayout.addEventListener("click", onResultClick)
-  container.addEventListener("click", onOutside)
-  document.addEventListener("keydown", shortcutHandler)
-  document.addEventListener("prenav", onNavigate)
+  const onRestore = (event: PageTransitionEvent) => {
+    if (event.persisted) onNavigate()
+  }
+  const lifecycle = new AbortController()
+  const options = { signal: lifecycle.signal }
+  searchButton.addEventListener("click", onButton, options)
+  closeButton.addEventListener("click", onDismiss, options)
+  searchBar.addEventListener("input", onInput, options)
+  searchBar.addEventListener("compositionstart", onCompositionStart, options)
+  searchBar.addEventListener("compositionend", onCompositionEnd, options)
+  searchLayout.addEventListener("click", onResultClick, options)
+  container.addEventListener("click", onOutside, options)
+  container.addEventListener("cancel", onCancel, options)
+  container.addEventListener("close", onClose, options)
+  document.addEventListener("keydown", shortcutHandler, { ...options, capture: true })
+  document.addEventListener("prenav", onNavigate, options)
+  for (const name of ["popstate", "hashchange", "pagehide"]) {
+    window.addEventListener(name, onNavigate, options)
+  }
+  window.addEventListener("pageshow", onRestore, options)
   return () => {
     disposed = true
+    lifecycle.abort()
     hideSearch(false)
-    searchButton.removeEventListener("click", onButton)
-    searchBar.removeEventListener("input", onInput)
-    searchBar.removeEventListener("compositionstart", onCompositionStart)
-    searchBar.removeEventListener("compositionend", onCompositionEnd)
-    searchLayout.removeEventListener("click", onResultClick)
-    container.removeEventListener("click", onOutside)
-    document.removeEventListener("keydown", shortcutHandler)
-    document.removeEventListener("prenav", onNavigate)
   }
 }
 

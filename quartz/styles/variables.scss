@@ -2,10 +2,8 @@
 
 /**
  * Layout breakpoints
- * $mobile: screen width below this value will use mobile styles
- * $desktop: screen width above this value will use desktop styles
- * Screen width between $mobile and $desktop width will use the tablet layout.
- * assuming mobile < desktop
+ * Mobile and tablet include their upper bounds. Both use the compact drawer;
+ * the desktop sidebars start strictly above it, including at fractional zoom.
  */
 $breakpoints: (
   mobile: 800px,
@@ -13,8 +11,9 @@ $breakpoints: (
 );
 
 $mobile: "(max-width: #{map.get($breakpoints, mobile)})";
-$tablet: "(min-width: #{map.get($breakpoints, mobile)}) and (max-width: #{map.get($breakpoints, desktop)})";
-$desktop: "(min-width: #{map.get($breakpoints, desktop)})";
+$compact: "(max-width: #{map.get($breakpoints, desktop)})";
+$tablet: "(width > #{map.get($breakpoints, mobile)}) and #{$compact}";
+$desktop: "(width > #{map.get($breakpoints, desktop)})";
 
 $pageWidth: #{map.get($breakpoints, mobile)};
 $sidePanelWidth: 320px; //380px;

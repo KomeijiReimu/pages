@@ -27,25 +27,30 @@ document.addEventListener("nav", () => {
       button.className = "clipboard-button"
       button.type = "button"
       button.innerHTML = svgCopy
-      button.ariaLabel = "Copy source"
-      function onClick() {
+      button.ariaLabel = "复制代码"
+      button.setAttribute("aria-live", "polite")
+      let feedback: number | undefined
+      async function onClick() {
         // 点击时才读取源码，避免进入超长笔记时一次性触发所有代码块的 innerText 布局计算。
         const source = getCodeSource(codeBlock)
-
-        navigator.clipboard.writeText(source).then(
-          () => {
-            button.blur()
-            button.innerHTML = svgCheck
-            setTimeout(() => {
-              button.innerHTML = svgCopy
-              button.style.borderColor = ""
-            }, 2000)
-          },
-          (error) => console.error(error),
-        )
+        window.clearTimeout(feedback)
+        try {
+          await navigator.clipboard.writeText(source)
+          button.ariaLabel = "已复制"
+          button.innerHTML = svgCheck
+        } catch (error) {
+          console.error(error)
+          button.ariaLabel = "复制失败"
+          button.innerHTML = svgCopy
+        }
+        feedback = window.setTimeout(() => {
+          button.ariaLabel = "复制代码"
+          button.innerHTML = svgCopy
+        }, 2000)
       }
       button.addEventListener("click", onClick)
       window.addCleanup(() => {
+        window.clearTimeout(feedback)
         button.removeEventListener("click", onClick)
         button.remove()
       })

@@ -1,38 +1,86 @@
 .clipboard-button {
   position: absolute;
   display: flex;
-  float: right;
+  align-items: center;
+  justify-content: center;
+  top: 0;
   right: 0;
   padding: 0.4rem;
   margin: 0.3rem;
-  color: var(--gray);
-  border-color: var(--dark);
+  color: var(--komei-library-muted, var(--darkgray));
   background-color: var(--light);
-  border: 1px solid;
+  border: 1px solid var(--lightgray);
   border-radius: 5px;
   opacity: 0;
+  cursor: pointer;
   transition:
     opacity 0.2s ease,
     border-color 0.2s ease;
 
   & > svg {
-    fill: var(--light);
-    filter: contrast(0.3);
+    fill: currentColor;
   }
 
   &:hover {
-    cursor: pointer;
+    color: var(--secondary);
     border-color: var(--secondary);
   }
 
-  &:focus {
-    outline: 0;
+  &:focus-visible {
+    opacity: 1;
+    outline: var(--komei-focus-ring, 2px solid var(--secondary));
+    outline-offset: 2px;
   }
 }
 
-pre {
-  &:hover > .clipboard-button {
+pre:hover > .clipboard-button {
+  opacity: 1;
+}
+
+@media (max-width: 1200px), (any-pointer: coarse), (hover: none) {
+  /* Keep the whole scrolling code grid below the hit area, including lazy blocks.
+     Generated labels leave the text offsets used by precise search links intact. */
+  pre:has(.clipboard-button[type="button"]) {
+    padding-top: 44px;
+    background: color-mix(in srgb, var(--komei-library-surface, var(--light)) 70%, transparent);
+
+    &[data-language]::before {
+      content: attr(data-language);
+      position: absolute;
+      top: 0;
+      left: 14px;
+      right: 98px;
+      overflow: hidden;
+      color: var(--komei-library-muted, var(--gray));
+      font: 0.78rem / 44px var(--codeFont);
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    & > code {
+      border-top: 1px solid var(--komei-library-faint, var(--lightgray));
+    }
+  }
+
+  .clipboard-button {
+    height: 44px;
+    width: 92px;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--komei-library-accent, var(--secondary));
+    font: 500 0.8rem var(--bodyFont);
     opacity: 1;
-    transition: opacity 0.2s ease;
+    touch-action: manipulation;
+
+    &::after {
+      content: attr(aria-label);
+    }
+
+    &:focus-visible {
+      outline-offset: -3px;
+    }
   }
 }

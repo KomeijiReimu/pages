@@ -24,6 +24,7 @@ const backToTopScript = `
   let buttons = []
   let visibleState = false
   let refreshPending = false
+  let placeControls
 
   const prefersReducedMotion = () =>
     window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false
@@ -80,6 +81,7 @@ const backToTopScript = `
     refreshPending = false
     const threshold = force || !visibleState ? SHOW_SCROLL_Y : HIDE_SCROLL_Y
     applyBackToTopState(scrollY > threshold, force)
+    placeControls?.(scrollY)
   }
 
   const requestUpdate = () => {
@@ -103,12 +105,49 @@ const backToTopScript = `
     if (!(target instanceof Element)) return
     const button = target.closest("[data-komei-back-to-top]")
     if (!(button instanceof HTMLButtonElement)) return
-    if (button.hasAttribute("data-komei-hide-pending") && !visibleState) hideButton(button)
+    if (button.hasAttribute("data-komei-hide-pending") && !visibleState) {
+      hideButton(button)
+      requestUpdate()
+    }
   })
 
   window.addEventListener("scroll", requestUpdate, { passive: true })
   window.addEventListener("resize", requestUpdate, { passive: true })
-  document.addEventListener("nav", refreshButtons)
+  document.addEventListener("nav", () => {
+    refreshButtons()
+    const button = buttons[0]
+    const tools = button?.closest(".komei-floating-controls")
+    const home = tools?.parentElement
+    const nav = home?.querySelector(".komei-top-nav")
+    if (!nav) return
+
+    // One set of controls, in keyboard order beside the brand or outside the
+    // sticky/contained header. Share the scroll frame and the nav's thresholds.
+    const compact = window.matchMedia("(max-width: 1200px)")
+    let docked = false
+    placeControls = (y) => {
+      const next = compact.matches &&
+        (docked ? y > 40 || button.hasAttribute("data-komei-hide-pending") : y >= 56)
+      const parent = !compact.matches ? home : next ? document.body : nav.parentElement
+      if (tools.parentElement === parent) return
+      // Reparenting an open dialog would remove it from the browser's top layer.
+      if (document.documentElement.matches("[data-search-open], [data-reader-drawer-open]")) return
+      docked = next
+      const active = document.activeElement
+      const keepFocus = tools.contains(active)
+      tools.toggleAttribute("data-docked", docked)
+      if (parent === nav.parentElement) nav.before(tools)
+      else parent.append(tools)
+      if (keepFocus) active.focus({ preventScroll: true })
+    }
+    document.addEventListener("close", requestUpdate, true)
+    window.addCleanup(() => {
+      placeControls = undefined
+      document.removeEventListener("close", requestUpdate, true)
+      tools.removeAttribute("data-docked")
+      if (tools.parentElement !== home) home.append(tools)
+    })
+  })
   window.addEventListener("pageshow", refreshButtons)
   window.addEventListener("pagehide", () => {
     if (frame) window.cancelAnimationFrame(frame)

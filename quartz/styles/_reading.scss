@@ -1,0 +1,243 @@
+@use "./variables" as *;
+
+// 保留原始标题标签、目录深度和链接，只改变正文中三级标题的排版。
+@mixin headings($chapter, $section, $detail) {
+  > #{$chapter} {
+    margin-block: 1.7em 0.55em;
+    font-size: var(--note-chapter-size);
+    line-height: 1.35;
+  }
+
+  > #{$section} {
+    margin-block: 1.55em 0.5em;
+    font-size: var(--note-section-size);
+    line-height: 1.4;
+  }
+
+  > #{$detail} {
+    margin-block: 1.35em 0.45em;
+    font-size: var(--note-detail-size);
+    line-height: 1.45;
+  }
+
+  > #{$chapter} + #{$section},
+  > #{$section} + #{$detail} {
+    margin-top: 0.8em;
+  }
+}
+
+@mixin styles {
+  // 仅文章有探索树。1440px 起保留双 320px 侧栏；往下先收探索树，再收大纲。
+  .page > #quartz-body:has(> .sidebar.left .explorer) {
+    @media all and ($desktop) {
+      grid-template-columns:
+        clamp(200px, 50% - 400px, $sidePanelWidth) minmax(0, 1fr)
+        clamp(224px, 40% - 256px, $sidePanelWidth);
+
+      > .sidebar {
+        padding-inline: clamp(1rem, 6.25vw - 58px, 2rem);
+      }
+    }
+
+    @media all and ($compact) {
+      max-width: 54rem;
+      margin-inline: auto;
+      grid-template-areas: "grid-center" "grid-sidebar-right" "grid-footer";
+      grid-template-rows: auto auto auto;
+
+      // 两份原列表交由抽屉接管，反向链接仍放在文末。
+      > .sidebar.left,
+      > .sidebar.right:not(:has(> .backlinks)) {
+        display: none;
+      }
+
+      > .sidebar.right:has(> .backlinks) {
+        display: block;
+      }
+    }
+  }
+
+  // in-view 包含已读过的标题，只在连续区间的末项标记当前位置。
+  ul.toc-content.overflow > li:not(:has(+ li > a.in-view)) > a.in-view,
+  .explorer-content ul li > a.active {
+    color: var(--secondary);
+    font-weight: $semiBoldWeight;
+
+    &::before {
+      content: "";
+      position: absolute;
+      inset-block: 0.4rem;
+      inset-inline-start: 0;
+      width: 3px;
+      border-radius: 3px;
+      background: currentColor;
+    }
+  }
+
+  body[data-note-page="true"] {
+    .center {
+      position: relative;
+      --note-edge: 24px;
+      --note-paper: rgb(255 255 255 / 64%);
+      --note-inset: #f4f9fb;
+
+      // 纸面向栏间隙延展，不占用正文的排版宽度。
+      &::before {
+        content: "";
+        position: absolute;
+        z-index: -1;
+        pointer-events: none;
+        inset: 0 calc(-1 * var(--note-edge));
+        background: linear-gradient(
+          to right,
+          transparent,
+          var(--note-paper) var(--note-edge),
+          var(--note-paper) calc(100% - var(--note-edge)),
+          transparent
+        );
+        mask-image: linear-gradient(
+          transparent 5rem,
+          black 10rem,
+          black calc(100% - 3rem),
+          transparent
+        );
+      }
+
+      > .page-header h1.article-title {
+        margin-block: 1.65rem 0.4rem;
+        font-size: clamp(34px, 2.8vw, 42px);
+        line-height: 1.25;
+        overflow-wrap: anywhere;
+      }
+
+      > .page-header .content-meta {
+        margin-bottom: 1.6rem;
+        font-size: 0.9rem;
+        line-height: 1.55;
+        color: color-mix(in srgb, var(--darkgray) 82%, var(--gray));
+      }
+    }
+
+    .center > article {
+      --note-chapter-size: clamp(26px, 2vw, 30px);
+      --note-section-size: clamp(21px, 1.6vw, 24px);
+      --note-detail-size: clamp(18px, 1.35vw, 20px);
+      font-size: clamp(16px, 1.2vw, 17px);
+
+      // 首标题合并后仍可能有独立的 h1 章节；嵌套引用中的标题不参与判断。
+      &:has(> h1) {
+        @include headings(h1, h2, h3);
+      }
+
+      &:not(:has(> h1)) {
+        @include headings(h2, h3, h4);
+      }
+
+      > :is(h1, h2, h3, h4) {
+        overflow-wrap: anywhere;
+      }
+
+      p {
+        line-height: 1.75;
+      }
+
+      li,
+      li p {
+        line-height: 1.7;
+      }
+
+      > p > img:only-child {
+        display: block;
+        margin-bottom: 0;
+      }
+
+      > :is(figure[data-rehype-pretty-code-figure], .table-container, .callout) {
+        margin: 1.25rem 0;
+      }
+
+      // 代码的行高和内边距参与懒加载占位计算，保持不变。
+      pre:not(:has(> code.mermaid)),
+      .table-container {
+        background: var(--note-inset);
+        border: var(--komei-border-soft);
+        border-radius: 5px;
+      }
+
+      .table-container > table {
+        width: 100%;
+        margin: 0;
+        padding: 0;
+
+        th,
+        td {
+          padding-block: 0.5rem;
+          line-height: 1.65;
+          overflow-wrap: normal;
+
+          @media (max-width: 560px) {
+            min-width: 4em;
+            padding-inline: 0.375rem;
+          }
+        }
+
+        th {
+          background: var(--lightgray);
+          border-bottom: var(--komei-border);
+        }
+      }
+    }
+
+    @media all and ($mobile) {
+      .center {
+        --note-edge: 12px;
+
+        > .page-header h1.article-title {
+          font-size: clamp(28px, 8vw, 32px);
+        }
+
+        > article {
+          --note-chapter-size: clamp(23px, 6vw, 26px);
+          --note-section-size: clamp(20px, 5.3vw, 22px);
+          --note-detail-size: clamp(17px, 4.6vw, 19px);
+          padding-top: 0;
+
+          > p:first-child {
+            margin-top: 0;
+          }
+        }
+      }
+    }
+  }
+
+  :root[saved-theme="dark"] body[data-note-page="true"] .center {
+    --note-paper: rgb(13 27 36 / 72%);
+    --note-inset: #142631;
+
+    &::before {
+      inset-inline: calc(50% - 50vw);
+      background: var(--note-paper);
+
+      // 先留 40px 同色底，再用 128px 羽化，过渡两端放缓。
+      @media all and ($desktop) {
+        inset-inline: -168px;
+        --outer: color-mix(in srgb, var(--note-paper) 10%, transparent);
+        --inner: color-mix(in srgb, var(--note-paper) 90%, transparent);
+        background: linear-gradient(
+          to right,
+          transparent,
+          var(--outer) 24px,
+          var(--inner) 104px,
+          var(--note-paper) 128px calc(100% - 128px),
+          var(--inner) calc(100% - 104px),
+          var(--outer) calc(100% - 24px),
+          transparent
+        );
+      }
+    }
+
+    // 只提亮 GitHub Dark 的注释色。
+    > article pre span[style*="#6a737d" i] {
+      color: #a6bdc9;
+    }
+  }
+}

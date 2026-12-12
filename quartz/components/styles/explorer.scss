@@ -104,17 +104,27 @@ button.desktop-explorer {
     padding: 0;
 
     &.explorer-ul {
+      position: relative;
       overscroll-behavior: contain;
     }
 
     & li > a {
-      color: var(--dark);
-      opacity: 0.75;
+      position: relative;
+      display: block;
+      padding: 0.16rem 0 0.16rem 0.7rem;
+      color: var(--darkgray);
+      font-size: 0.925rem;
+      font-weight: 500;
+      line-height: 1.55;
+      overflow-wrap: anywhere;
       pointer-events: all;
 
+      &:is(:hover, :focus-visible) {
+        color: var(--secondary);
+      }
+
       &.active {
-        opacity: 1;
-        color: var(--tertiary);
+        background: linear-gradient(to right, var(--highlight), transparent);
       }
     }
   }
@@ -136,7 +146,7 @@ button.desktop-explorer {
   .folder-outer > ul {
     overflow: hidden;
     margin-left: 6px;
-    padding-left: 0.8rem;
+    padding-left: clamp(0.45rem, 4vw - 2.8rem, 0.8rem);
     border-left: 1px solid var(--lightgray);
   }
 }
@@ -146,6 +156,14 @@ button.desktop-explorer {
   display: flex;
   align-items: center;
   user-select: none;
+
+  & > div {
+    min-width: 0;
+  }
+
+  .folder-title {
+    overflow-wrap: anywhere;
+  }
 
   & div > a {
     color: var(--secondary);
@@ -157,7 +175,7 @@ button.desktop-explorer {
   }
 
   & div > a:hover {
-    color: var(--tertiary);
+    color: var(--dark);
   }
 
   & div > button {

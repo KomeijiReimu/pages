@@ -51,12 +51,19 @@ test(
         )
         .join("\n")}\n<div style="height:1200px"></div>\n`,
     )
-    await mkdir(`${content}/notes`)
+    await mkdir(`${content}/notes/索引/章节`, { recursive: true })
+    await mkdir(`${content}/posts`)
+    for (const slug of ["notes/索引/章节/entry", "posts/entry", "standalone"]) {
+      await writeFile(
+        `${content}/${slug}.md`,
+        `---\ntitle: 同名文章\ndate: 2025-01-02\n---\n${"前文".repeat(100)} İ PathProbe9111\n`,
+      )
+    }
     const repeated = "TwinNeedle9111"
     // Both matches fit in one preview, but wrap many lines apart in the same paragraph.
     await writeFile(
       `${content}/notes/positions.md`,
-      `---\ntitle: Reading positions\n---\nStartEdge9111\n\n` +
+      `---\ntitle: Reading positions\n---\n# Reading positions\n\nStartEdge9111\n\n` +
         "Introductory paragraph.\n\n".repeat(35) +
         `${"正文开头".repeat(65)} ${repeated} ${"同段间隔".repeat(90)} ${repeated}\n\n` +
         `\`\`\`text\n${"sample line\n".repeat(240)}DeepCode9111\n${"more code\n".repeat(80)}\`\`\`\n\n` +
@@ -208,6 +215,13 @@ test(
         "!document.querySelector('.results-container')?.textContent.trim() && !document.querySelector('.preview-container')?.textContent.trim()",
         "stale results/preview must remain empty",
       )
+    const tabTo = async (selector: string, backwards = false) => {
+      await browser("press", backwards ? "Shift+Tab" : "Tab")
+      await check(
+        `document.activeElement.matches(${JSON.stringify(selector)})`,
+        `focus should be on ${selector}`,
+      )
+    }
     try {
       await t.test(
         "large pages preview without HTML fetch, literal and multilingual queries, safe text",
@@ -215,6 +229,10 @@ test(
           requests.length = 0
           await open()
           assert.equal(requests.filter((r) => r.path.startsWith("/static/search/")).length, 0)
+          await tabTo(".search-close")
+          await tabTo(".search-bar")
+          await tabTo(".search-close", true)
+          await tabTo(".search-bar", true)
           const beforeSearch = requests.length
           await fill("Tailword9111")
           await settled()
@@ -323,6 +341,58 @@ test(
         },
       )
       await t.test(
+        "a merged article title keeps both the heading link and exact preview hit",
+        async () => {
+          await open()
+          await fill("Reading positions")
+          await settled()
+          await check(
+            `document.querySelector('a.result-card').hash === '#reading-positions' &&
+            document.querySelector('.preview-inner a.highlight').hash.startsWith('#qs:')`,
+            "original permalink and per-word range",
+          )
+          await browser("click", ".preview-inner a.highlight")
+          await wait(`(() => {
+          const title = document.querySelector('h1.article-title#reading-positions[data-qs]')
+          const [range] = CSS.highlights.get('quartz-hit') ?? []
+          return title && document.querySelectorAll('#reading-positions').length === 1 &&
+            !document.querySelector('article > h1') && range?.toString() === 'Reading positions' &&
+            title.contains(range.startContainer)
+        })()`)
+        },
+      )
+      await t.test("mobile empty state, folder labels and visible primary excerpts", async () => {
+        await open()
+        await browser("set", "viewport", "390", "844")
+        await fill("UnmatchedQuery9111")
+        await wait("document.querySelector('.no-match')?.textContent.includes('没有找到')")
+        await tabTo(".search-close")
+        await tabTo(".search-bar")
+        await fill("PathProbe9111")
+        await settled()
+        await check(
+          `(() => {
+            const cards = [...document.querySelectorAll('a.result-card')]
+            const path = slug => cards.find(card => decodeURIComponent(card.pathname) === slug)?.querySelector('.card-path')?.textContent
+            return cards.length === 3 && path('/notes/索引/章节/entry') === '索引 / 章节' &&
+              path('/posts/entry') === '随笔' && path('/standalone') === undefined &&
+              cards.every(card => {
+                const excerpt = card.querySelector('.card-description')
+                const hit = excerpt.querySelector('.highlight')
+                return hit?.textContent === 'PathProbe9111' && hit.getBoundingClientRect().height > 0 &&
+                  hit.getBoundingClientRect().bottom <= excerpt.getBoundingClientRect().bottom + 1 &&
+                  excerpt.clientHeight <= 4 * parseFloat(getComputedStyle(excerpt).lineHeight) + 1
+              })
+          })()`,
+          "show the containing folder without invented root labels or clipped primary hits",
+        )
+        await browser("click", ".search-close")
+        await check(
+          "!document.documentElement.hasAttribute('data-search-open') && !document.querySelector('dialog[open]') && document.activeElement.matches('.search-button')",
+          "explicit close unlocks the page and restores the trigger",
+        )
+      })
+      await t.test(
         "raw heading IDs round-trip once through extractor, Worker and UI navigation",
         async () => {
           for (const { id, query } of rawAnchors) {
@@ -403,6 +473,25 @@ test(
         const first = await primary(repeated)
         await browser("click", "a.result-card")
         await landed(repeated, first)
+        await wait(
+          "document.querySelector('.reading-tools__entry:not(:disabled)')?.checkVisibility()",
+        )
+        await browser("click", ".reading-tools__entry")
+        await wait("document.querySelector('html[data-reader-drawer-open] .reading-drawer[open]')")
+        await browser("press", "Control+k")
+        await check(
+          `document.querySelectorAll('dialog[open]').length === 1 &&
+            document.querySelector('html[data-search-open] .search-container:modal') &&
+            !document.documentElement.hasAttribute('data-reader-drawer-open') &&
+            !document.querySelector('.reading-drawer[open]') && document.activeElement.matches('.search-bar')`,
+          "Ctrl+K hands exclusive focus from the reading drawer to search",
+        )
+        await browser("press", "Escape")
+        await check(
+          `!document.querySelector('dialog[open]') && !document.documentElement.hasAttribute('data-search-open') &&
+            document.body.style.position !== 'fixed' && getComputedStyle(document.documentElement).overflowY !== 'hidden'`,
+          "closing search releases both scroll locks",
+        )
         await browser("set", "viewport", "1440", "1000")
         await browser("press", "Control+k")
         const code = await primary("DeepCode9111")
@@ -452,9 +541,15 @@ test(
             "!document.querySelector('.results-container').textContent.includes('没有找到')",
             "failure is not empty results",
           )
+          await tabTo(".results-container [role=button]")
+          await tabTo(".search-close")
+          await tabTo(".search-bar")
+          await tabTo(".search-close", true)
+          await tabTo(".results-container [role=button]", true)
           failManifest = false
-          await browser("click", ".results-container [role=button]")
+          await browser("press", "Enter")
           await settled()
+          await check("document.activeElement.matches('.search-bar')", "retry restores input focus")
         },
       )
       await t.test(
@@ -466,6 +561,8 @@ test(
           await wait(
             "document.querySelector('.search-layout').getAttribute('aria-busy') === 'true'",
           )
+          await tabTo(".search-close")
+          await tabTo(".search-bar")
           await browser("wait", "180")
           await fill("English")
           await settled()
