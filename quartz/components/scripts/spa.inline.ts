@@ -281,6 +281,22 @@ function historyKey(url: URL): string {
   return url.pathname + url.search
 }
 
+// The archive already contains every page. Compare against the rendered URL,
+// not location, which already points at the destination during popstate.
+function archiveForPageChange(url: URL) {
+  if (url.origin !== location.origin || url.pathname !== renderedHistoryKey.split("?")[0]) return
+  const list = document.querySelector<HTMLElement>(
+    '[data-komei-progressive-posts][data-pagination="true"]',
+  )
+  if (!list) return
+  const from = new URL(renderedHistoryKey, location.origin).searchParams
+  const to = new URLSearchParams(url.search)
+  if (from.get("page") === to.get("page")) return
+  from.delete("page")
+  to.delete("page")
+  if (from.toString() === to.toString()) return list
+}
+
 function finishRoute(
   url: URL,
   target: ScrollEntry | undefined,
@@ -317,10 +333,25 @@ async function navigate(url: URL, source: Exclude<RouteCommit["source"], "initia
   scrollHistory.capture()
   const target = isBack ? scrollHistory.current() : undefined
 
-  if (!committing && historyKey(url) === renderedHistoryKey && (isBack || url.hash)) {
+  const archive = !committing && archiveForPageChange(url)
+  if (archive || (!committing && historyKey(url) === renderedHistoryKey && (isBack || url.hash))) {
     resetNavigationState()
     const e = target ?? scrollHistory.push(url)
     scrollHistory.activate(e)
+    if (archive) {
+      renderedHistoryKey = historyKey(url)
+      // Render synchronously before restoring the destination's reading position.
+      archive.dispatchEvent(new Event("quartz:paginate"))
+      if (!isBack && !url.hash) {
+        const start = archive.querySelector<HTMLElement>("[data-komei-archive-year]") ?? archive
+        start.tabIndex = -1
+        start.focus({ preventScroll: true })
+        const inset = Math.min(144, Math.max(88, window.innerHeight * 0.15))
+        const top = start.getBoundingClientRect().top + window.scrollY - inset
+        window.scrollTo({ top: Math.max(0, top), behavior: "instant" })
+        return
+      }
+    }
     scrollHistory.restore(url, target?.position)
     return
   }

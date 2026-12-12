@@ -1,5 +1,7 @@
 import { FullSlug, resolveRelative } from "../util/path"
-import { isKomeiPostFile } from "../komeijireimu.config"
+import { getKomeiCategoryLabel, getKomeiFolderTitle, isKomeiPostFile } from "../komeijireimu.config"
+import { getDocumentFamily } from "../util/documentFamily"
+import { trieFromAllFiles } from "../util/ctx"
 import { QuartzComponent, QuartzComponentConstructor, QuartzComponentProps } from "./types"
 import { byDateAndAlphabetical, shouldDisablePopover } from "./PageList"
 import { getDate } from "./Date"
@@ -15,6 +17,7 @@ type PostIndexItem = {
   date: string
   year: string
   monthDay: string
+  category?: string
   tags: string[]
   noPopover: boolean
 }
@@ -63,14 +66,34 @@ function formatMonthDay(date: globalThis.Date): string {
   return `${month}-${day}`
 }
 
-function toPostIndexItem(props: QuartzComponentProps, slug: FullSlug): PostIndexItem | undefined {
-  const page = props.allFiles.find((file) => file.slug === slug)
-  if (!page?.slug) return undefined
+function toPostIndexItem(
+  props: QuartzComponentProps,
+  page: QuartzComponentProps["allFiles"][number],
+  showCategory: boolean,
+): PostIndexItem {
+  const slug = page.slug as FullSlug
   const date = page.dates ? getDate(props.cfg, page) : undefined
+  let category: string | undefined
+  if (showCategory) {
+    const [root, topic, note] = slug.split("/")
+    if (root === "notes" && note) {
+      const folder = `notes/${topic}/index`
+      category = getDocumentFamily(props.ctx, folder)
+        ? getKomeiFolderTitle(
+            folder,
+            (props.ctx.trie ??= trieFromAllFiles(props.allFiles)).findNode(folder.split("/"))?.data
+              ?.title,
+          )
+        : getKomeiCategoryLabel(topic).label
+    } else {
+      category = getKomeiFolderTitle(root)
+    }
+  }
 
   return {
-    href: resolveRelative(props.fileData.slug!, page.slug as FullSlug),
-    title: page.frontmatter?.title ?? page.slug,
+    href: resolveRelative(props.fileData.slug!, slug),
+    title: page.frontmatter?.title ?? slug,
+    category,
     description: page.frontmatter?.description ?? page.description ?? defaultDescription,
     date: date ? date.toLocaleDateString(props.cfg.locale) : "",
     year: date ? String(date.getFullYear()) : "未标注",
@@ -116,6 +139,7 @@ function renderArchiveItem(item: PostIndexItem) {
             {item.title}
           </a>
         </h3>
+        {item.category && <span class="komei-post-archive-item__category">{item.category}</span>}
         {item.tags.length > 0 && (
           <ul class="komei-post-archive-item__tags">
             {item.tags.slice(0, 5).map((tag) => (
@@ -223,27 +247,21 @@ export default ((opts?: Options) => {
     const initialCount = opts?.initialCount ?? 10
     const pageSize = opts?.pageSize ?? 24
     const variant = opts?.variant ?? "essays"
-    const sortedPages = props.allFiles
+    const items = props.allFiles
       .filter(isKomeiPostFile)
-      .slice()
+      .filter((page) => variant === "all" || page.slug?.startsWith("posts/"))
       .sort(byDateAndAlphabetical(props.cfg))
-    const allItems = sortedPages
-      .map((page) => toPostIndexItem(props, page.slug as FullSlug))
-      .filter((item): item is PostIndexItem => item !== undefined)
-    const essayItems = sortedPages
-      .filter((page) => page.slug?.startsWith("posts/") && page.slug !== "posts/index")
-      .map((page) => toPostIndexItem(props, page.slug as FullSlug))
-      .filter((item): item is PostIndexItem => item !== undefined)
+      .map((page) => toPostIndexItem(props, page, variant === "all"))
 
     if (variant === "all") {
       return (
         <div class="komei-post-index komei-post-index--all">
           <ProgressiveList
             title="按年份浏览"
-            description={`${allItems.length} 篇`}
+            description={`${items.length} 篇`}
             headingLevel="h2"
             action={{ label: "返回随笔", href: "/posts/" }}
-            items={allItems}
+            items={items}
             initialCount={pageSize}
             mode="archive"
             pagination
@@ -257,10 +275,10 @@ export default ((opts?: Options) => {
       <div class="komei-post-index komei-post-index--essays">
         <ProgressiveList
           title="随笔"
-          description={`${essayItems.length} 篇`}
+          description={`${items.length} 篇`}
           headingLevel="h2"
           action={{ label: "完整文章目录", href: "/posts/all/" }}
-          items={essayItems}
+          items={items}
           initialCount={initialCount}
           mode="archive"
         />

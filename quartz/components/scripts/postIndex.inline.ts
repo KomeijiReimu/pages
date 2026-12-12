@@ -5,6 +5,7 @@ type KomeiPostIndexItem = {
   date: string
   year: string
   monthDay: string
+  category?: string
   tags: string[]
   noPopover: boolean
 }
@@ -89,6 +90,13 @@ function renderPostArchiveItem(item: KomeiPostIndexItem) {
   title.appendChild(link)
   body.appendChild(title)
 
+  if (item.category) {
+    const category = document.createElement("span")
+    category.className = "komei-post-archive-item__category"
+    category.textContent = item.category
+    body.appendChild(category)
+  }
+
   if (item.tags.length > 0) {
     const tags = document.createElement("ul")
     tags.className = "komei-post-archive-item__tags"
@@ -160,15 +168,11 @@ function setupProgressivePostIndex() {
     )
     let cursor = Number(list.dataset.initialCount ?? grid.children.length)
 
-    const renderPage = (page: number) => {
-      if (!paginated || !pagination) return
+    if (paginated) {
+      sentinel.hidden = true
+      if (!pagination) continue
       const pageCount = Math.max(1, Math.ceil(items.length / pageSize))
-      const safePage = Math.min(Math.max(page, 1), pageCount)
-      const nextItems = items.slice((safePage - 1) * pageSize, safePage * pageSize)
-      const pageYears = new Set<string>()
-      grid.replaceChildren()
-      appendPostIndexItems(grid, nextItems, mode, pageYears)
-      pagination.replaceChildren()
+      let renderedPage = 1 // Keep the first page's server-rendered rows on initial navigation.
 
       const makeButton = (label: string, targetPage: number, current = false, disabled = false) => {
         const pageButton = document.createElement("button")
@@ -178,29 +182,43 @@ function setupProgressivePostIndex() {
         pageButton.disabled = current || disabled
         if (current) pageButton.setAttribute("aria-current", "page")
         pageButton.addEventListener("click", () => {
-          if (!disabled && !current) renderPage(targetPage)
+          const url = new URL(window.location.href)
+          if (targetPage === 1) url.searchParams.delete("page")
+          else url.searchParams.set("page", String(targetPage))
+          url.hash = ""
+          window.spaNavigate(url)
         })
         pagination.appendChild(pageButton)
       }
 
-      makeButton("上一页", safePage - 1, false, safePage === 1)
-      for (let pageNumber = 1; pageNumber <= pageCount; pageNumber++) {
-        if (pageNumber === 1 || pageNumber === pageCount || Math.abs(pageNumber - safePage) <= 2) {
-          makeButton(String(pageNumber), pageNumber, pageNumber === safePage)
-        } else if (pageNumber === safePage - 3 || pageNumber === safePage + 3) {
-          const gap = document.createElement("span")
-          gap.className = "komei-post-index-pagination__gap"
-          gap.textContent = "…"
-          pagination.appendChild(gap)
+      const renderPage = () => {
+        const raw = new URLSearchParams(window.location.search).get("page") ?? ""
+        const page = /^\d+$/.test(raw) ? Math.min(Math.max(Number(raw), 1), pageCount) : 1
+        if (page !== renderedPage) {
+          grid.replaceChildren()
+          const nextItems = items.slice((page - 1) * pageSize, page * pageSize)
+          appendPostIndexItems(grid, nextItems, mode, new Set())
+          renderedPage = page
         }
-      }
-      makeButton("下一页", safePage + 1, false, safePage === pageCount)
-      sentinel.hidden = true
-      button.hidden = true
-    }
 
-    if (paginated) {
-      renderPage(1)
+        pagination.replaceChildren()
+        makeButton("上一页", page - 1, false, page === 1)
+        for (let n = 1; n <= pageCount; n++) {
+          if (n === 1 || n === pageCount || Math.abs(n - page) <= 2) {
+            makeButton(String(n), n, n === page)
+          } else if (Math.abs(n - page) === 3) {
+            const gap = document.createElement("span")
+            gap.className = "komei-post-index-pagination__gap"
+            gap.textContent = "…"
+            pagination.appendChild(gap)
+          }
+        }
+        makeButton("下一页", page + 1, false, page === pageCount)
+      }
+
+      renderPage()
+      list.addEventListener("quartz:paginate", renderPage)
+      window.addCleanup(() => list.removeEventListener("quartz:paginate", renderPage))
       continue
     }
 
