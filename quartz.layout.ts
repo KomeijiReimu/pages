@@ -71,6 +71,10 @@ export const sharedPageComponents: SharedLayout = {
   footer: Component.Footer({
     links: {
       首页: "/",
+      完整文章目录: "/posts/all/",
+      更新日志: "/changelog/",
+      RSS: "/changelog/subscribe/",
+      关于: "/about/",
     },
   }),
 }

@@ -8,7 +8,7 @@ export function changelogSubscriptionUrls(baseUrl: string | undefined, slug: Ful
   return {
     feedUrl,
     mail: `https://feedrabbit.com/subscriptions/new?url=${encodeURIComponent(feedUrl)}`,
-    rss: joinSegments(pathToRoot(slug), feedPath),
+    rss: joinSegments(pathToRoot(slug), "changelog/subscribe/"),
   }
 }
 
@@ -21,7 +21,7 @@ export function ChangelogSubscription({ baseUrl, slug }: { baseUrl?: string; slu
         <a href={mail} aria-label="邮件订阅更新日志（Feedrabbit）">
           邮件订阅
         </a>
-        <a href={rss} type="application/rss+xml" data-router-ignore aria-label="RSS 订阅更新日志">
+        <a href={rss} data-router-ignore aria-label="RSS 订阅更新日志">
           RSS
         </a>
       </span>

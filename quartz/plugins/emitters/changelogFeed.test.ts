@@ -10,6 +10,7 @@ import remarkRehype from "remark-rehype"
 import rehypeRaw from "rehype-raw"
 import { filterContent } from "../../processors/filter"
 import HomeHero from "../../components/HomeHero"
+import { ChangelogSubscription } from "../../components/ChangelogSubscription"
 import type { QuartzComponentProps } from "../../components/types"
 import { createTestDirectory } from "../../test/helpers/temp"
 import type { BuildCtx } from "../../util/ctx"
@@ -58,6 +59,13 @@ test("homepage RSS offers a manual address and native OPML download even without
   assert.doesNotMatch(entry, /application\/rss\+xml|\.xml/)
   const href = entry.match(/href="([^"]+)"/)![1]
   assert.equal(href, "./changelog/subscribe/")
+  const subscription = renderToString(
+    h(ChangelogSubscription, {
+      baseUrl: ctx.cfg.configuration.baseUrl,
+      slug: "about/index" as FullSlug,
+    }),
+  )
+  assert.match(subscription, /href="\.\.\/changelog\/subscribe\/" data-router-ignore/)
 
   await emitter.emit(ctx, [], resources)
   // Follow the homepage link on disk: these controls must work in the static HTML.
@@ -65,6 +73,7 @@ test("homepage RSS offers a manual address and native OPML download even without
   const escapedFeedUrl = "https://library.example.invalid/books&amp;notes/changelog/feed.xml"
   assert.match(await read(), /<rss version="2.0">/)
   assert.match(chooser, /<h1>订阅 RSS<\/h1>/)
+  assert.match(chooser, /href="\.\.\/\.\.\/index.xml" type="application\/rss\+xml">全站 RSS<\/a>/)
   const logLink = chooser.match(/<a href="([^"]+)">查看更新日志<\/a>/)
   assert.ok(logLink)
   assert.equal(

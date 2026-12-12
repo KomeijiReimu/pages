@@ -75,6 +75,11 @@ export const FrontMatter: QuartzTransformerPlugin<Partial<Options>> = (userOpts)
             // Normalize the synced section index before HTML, search and social metadata diverge.
             if (file.data.slug === "notes/index") {
               data.title = getKomeiFolderTitle(file.data.slug, data.title?.toString())
+            } else if (
+              file.data.slug === "changelog/index" &&
+              (!data.title || data.title === "更改日志")
+            ) {
+              data.title = "更新日志"
             } else if (data.title != null && data.title.toString() !== "") {
               data.title = data.title.toString()
             } else {

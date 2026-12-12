@@ -29,7 +29,9 @@ export default ((opts?: Options) => {
         <ul>
           {Object.entries(links).map(([text, link]) => (
             <li>
-              <a href={link}>{text}</a>
+              <a href={link} data-router-ignore={link === "/changelog/subscribe/" || undefined}>
+                {text}
+              </a>
             </li>
           ))}
         </ul>

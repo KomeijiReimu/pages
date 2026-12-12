@@ -47,6 +47,13 @@ export function renderChangelogSubscribePage(feedUrl: string, pageTitle: string)
               </div>
               <p id="rss-copy-status" role="status"></p>
             </div>
+            <p>
+              想直接收到新文章？订阅{" "}
+              <a href={`${root}/index.xml`} type="application/rss+xml">
+                全站 RSS
+              </a>
+              。
+            </p>
             <a href="../">查看更新日志</a>
           </main>
           <script src={`${root}/static/changelog-copy.js`}></script>

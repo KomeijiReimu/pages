@@ -195,7 +195,7 @@ export const ContentIndex: QuartzEmitterPlugin<Partial<Options>> = (opts) => {
             <link
               rel="alternate"
               type="application/rss+xml"
-              title="RSS Feed"
+              title={`${ctx.cfg.configuration.pageTitle} · 全站 RSS`}
               href={`https://${ctx.cfg.configuration.baseUrl}/index.xml`}
             />,
           ],
