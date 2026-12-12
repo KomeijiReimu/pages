@@ -18,10 +18,10 @@ function collectTags(allFiles: QuartzComponentProps["allFiles"]): TagItem[] {
   for (const file of allFiles) {
     if (isKomeiSystemSlug(file.slug)) continue
 
-    for (const tag of file.frontmatter?.tags ?? []) {
-      for (const segment of getAllSegmentPrefixes(tag)) {
-        counts.set(segment, (counts.get(segment) ?? 0) + 1)
-      }
+    // A note tagged with two siblings still appears only once under their parent.
+    const tags = (file.frontmatter?.tags ?? []).flatMap(getAllSegmentPrefixes)
+    for (const tag of new Set(tags)) {
+      counts.set(tag, (counts.get(tag) ?? 0) + 1)
     }
   }
 
@@ -34,8 +34,10 @@ function collectTags(allFiles: QuartzComponentProps["allFiles"]): TagItem[] {
 export default ((opts?: Options) => {
   const TagCloud: QuartzComponent = ({ allFiles, fileData }: QuartzComponentProps) => {
     const variant = opts?.variant ?? "cloud"
-    const limit = opts?.limit ?? komeijireimuConfig.blog.tagCloudLimit
-    const tags = collectTags(allFiles).slice(0, limit)
+    const allTags = collectTags(allFiles)
+    const limit =
+      opts?.limit ?? (variant === "cloud" ? komeijireimuConfig.blog.tagCloudLimit : undefined)
+    const tags = allTags.slice(0, limit)
     const copy: KomeiSectionCopy =
       variant === "directory"
         ? komeijireimuConfig.homepage.sections.tags.directory
@@ -60,9 +62,17 @@ export default ((opts?: Options) => {
               {copy.description && <span>{copy.description}</span>}
             </div>
           )}
-          <div class="komei-section-heading__meta" aria-label="标签摘要">
-            <span>{tags.length} 个主题</span>
-          </div>
+          {allTags.length > 0 && (
+            <div class="komei-section-heading__meta" aria-label="标签摘要">
+              {variant === "cloud" && tags.length < allTags.length ? (
+                <a href={resolveRelative(fileData.slug!, "tags/index" as FullSlug)}>
+                  全部 {allTags.length} 个标签
+                </a>
+              ) : (
+                <span>共 {allTags.length} 个</span>
+              )}
+            </div>
+          )}
         </div>
         <div class="komei-tag-cloud">
           {tags.length > 0 ? (

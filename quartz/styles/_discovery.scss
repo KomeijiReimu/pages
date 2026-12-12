@@ -1,0 +1,448 @@
+@mixin styles {
+  // The directory heading is supplied by the page layout. Set the total on its
+  // baseline, without pulling an authored introduction into the heading row.
+  body:is([data-slug="categories/index"], [data-slug="tags/index"]) {
+    .page-header > .popover-hint:has(.article-title + section) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: baseline;
+
+      > :is(.komei-category-overview, .komei-tag-cloud-section) {
+        display: contents;
+      }
+      .breadcrumb-container,
+      .komei-category-overview__grid,
+      .komei-tag-cloud,
+      .komei-empty-state {
+        grid-column: 1 / -1;
+      }
+      .article-title {
+        margin-bottom: 1.25rem;
+        padding: 0;
+        border: 0;
+      }
+      .komei-section-heading {
+        margin: 0;
+      }
+    }
+  }
+
+  body:is([data-slug="index"], [data-slug="categories/index"]) {
+    .komei-category-overview__grid {
+      --ordinal-width: 2rem;
+      // Fit one or two topics to the available space; a fourth starts a new row.
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, max(18rem, 30%)), 1fr));
+      column-gap: clamp(24px, 3vw, 44px);
+
+      .komei-category-card {
+        grid-template-columns: var(--ordinal-width) minmax(0, 1fr);
+        grid-template-rows: auto 1fr auto;
+        grid-template-areas: "number title" ". description" ". details";
+        gap: 0.45rem 0;
+        min-height: 0;
+        padding: 1.35rem 0;
+        border-right: 0;
+        background: transparent;
+      }
+    }
+    .komei-category-card__index {
+      grid-area: number;
+      position: static;
+      padding-top: 0.48rem;
+      color: var(--komei-library-warm);
+      font-size: 0.9rem;
+      text-align: left;
+    }
+    .komei-category-card__name {
+      grid-area: title;
+      margin: 0;
+      color: var(--komei-library-ink);
+      font-size: clamp(1.375rem, 2vw, 1.625rem);
+    }
+    .komei-category-card__description {
+      grid-area: description;
+    }
+    .komei-category-card__footer {
+      grid-area: details;
+      align-self: center;
+      margin: 0;
+    }
+    .komei-category-card__count {
+      white-space: normal;
+      font-variant-numeric: tabular-nums;
+    }
+    .komei-category-card__open,
+    .komei-category-card:is(:hover, :focus-visible) .komei-category-card__name {
+      color: var(--komei-library-accent);
+    }
+  }
+
+  body[data-slug="categories/index"] {
+    .komei-category-overview__grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: clamp(2rem, 5vw, 4rem);
+      @media (max-width: 720px) {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+    .komei-category-entry {
+      min-width: 0;
+      padding-block: 1.5rem 1.2rem;
+      border-bottom: 1px solid var(--komei-library-line);
+
+      .komei-category-card {
+        grid-template-columns: var(--ordinal-width) minmax(0, 1fr) auto;
+        grid-template-areas: "number title details" ". description description";
+        grid-template-rows: auto auto;
+        padding: 0;
+        border: 0;
+        @media (max-width: 400px) {
+          grid-template-columns: var(--ordinal-width) minmax(0, 1fr);
+          grid-template-areas: "number title" ". details" ". description";
+        }
+      }
+    }
+    .komei-category-children {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0 1.4rem;
+      margin: 0.45rem 0 0 var(--ordinal-width);
+      padding: 0;
+      list-style: none;
+
+      li {
+        max-width: 100%;
+      }
+      .komei-category-child {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.55rem;
+        max-width: 100%;
+        min-height: 2.75rem;
+        padding: 0;
+        color: var(--komei-library-accent);
+        background: none;
+        font-size: 0.95rem;
+        font-weight: 500;
+        overflow-wrap: anywhere;
+
+        small {
+          flex: none;
+          color: var(--komei-library-muted);
+          font-size: 0.8rem;
+          font-weight: 400;
+          font-variant-numeric: tabular-nums;
+        }
+        &:is(:hover, :focus-visible) span {
+          text-decoration: underline;
+          text-underline-offset: 0.28em;
+        }
+      }
+    }
+  }
+
+  body[data-slug="index"] .komei-tag-cloud--cloud {
+    padding-block: 0;
+
+    .komei-section-heading {
+      margin-bottom: 0.9rem;
+    }
+  }
+  body:is([data-slug="index"], [data-slug="tags/index"]) {
+    .komei-tag-cloud__items {
+      gap: 0.15rem clamp(1rem, 2.4vw, 2rem);
+      padding-block: 0.5rem;
+    }
+    .komei-tag-pill {
+      gap: 0.45rem;
+      padding: 0;
+      border: 0;
+      font-weight: 500;
+
+      strong {
+        min-width: 0;
+        padding: 0;
+        border: 0;
+        font-family: var(--bodyFont);
+      }
+      &:is(:hover, :focus-visible) span {
+        text-decoration: underline;
+        text-underline-offset: 0.28em;
+      }
+    }
+  }
+  body[data-slug="tags/index"] .komei-tag-groups .komei-tag-group {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 3.5fr);
+    gap: 0.5rem 2rem;
+    align-items: baseline;
+    padding-block: 1.35rem;
+    overflow-wrap: anywhere;
+
+    & + .komei-tag-group {
+      border-top: 1px solid var(--komei-library-line);
+    }
+    > h2 {
+      margin: 0;
+      line-height: 1.5;
+    }
+    > h2 a:is(:hover, :focus-visible) {
+      color: var(--komei-library-accent);
+    }
+    .komei-tag-description {
+      margin-bottom: 0.75rem;
+      color: var(--komei-library-muted);
+    }
+    .komei-tag-more {
+      display: inline-flex;
+      align-items: center;
+      min-height: 2.75rem;
+      padding: 0;
+      background: none;
+      color: var(--komei-library-accent);
+      font-size: 0.9rem;
+    }
+    ul.section-ul {
+      margin: 0;
+      padding: 0;
+      border: 0;
+    }
+    .section-li {
+      margin: 0;
+      & + .section-li {
+        border-top: 1px solid var(--komei-library-faint);
+      }
+      > .section {
+        display: flex;
+        align-items: baseline;
+        gap: 0.3rem 1rem;
+        flex-wrap: wrap;
+        padding-block: 0.8rem;
+      }
+      .meta {
+        margin: 0;
+        color: var(--komei-library-muted);
+        font-size: 0.83rem;
+        opacity: 1;
+        &:empty {
+          display: none;
+        }
+      }
+      .desc {
+        flex: 1 1 min(100%, 15rem);
+        h3 {
+          font: 500 1.17rem/1.55 var(--headerFont);
+        }
+        a {
+          padding: 0;
+          color: var(--komei-library-ink);
+          font-weight: inherit;
+          &:is(:hover, :focus-visible) {
+            color: var(--komei-library-accent);
+          }
+        }
+      }
+      > .section .tags {
+        gap: 0.15rem 0.7rem;
+        justify-content: flex-start;
+        a {
+          padding: 0;
+          border: 0;
+          color: var(--komei-library-muted);
+          background: none;
+          font-size: 0.82rem;
+          font-weight: 400;
+        }
+      }
+    }
+    @media (max-width: 720px) {
+      grid-template-columns: minmax(0, 1fr);
+
+      .section-li > .section .tags {
+        margin-inline-start: auto;
+      }
+      .section-li .desc {
+        order: 1;
+        flex-basis: 100%;
+      }
+    }
+  }
+
+  body[data-slug="posts/all/index"] {
+    .page-header > .popover-hint {
+      margin-top: 1.5rem;
+    }
+    .article-title {
+      margin-bottom: 0.6rem;
+      padding: 0;
+      border: 0;
+      font-size: clamp(2rem, 4vw, 2.7rem);
+    }
+    .komei-post-index-list__heading {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0 0 0.75rem;
+      border-bottom: 1px solid var(--komei-library-line);
+
+      > div {
+        display: flex;
+        align-items: baseline;
+        flex-wrap: wrap;
+        gap: 0.25rem 0.9rem;
+      }
+    }
+    .komei-post-index-list__title {
+      font-size: clamp(1.25rem, 2vw, 1.5rem);
+    }
+    .komei-post-index-list__description {
+      margin: 0;
+      font-size: 0.88rem;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .komei-post-index__action--quiet {
+      flex: none;
+      flex-direction: row-reverse;
+      gap: 0.4rem;
+      min-height: 2.75rem;
+      padding: 0 !important;
+      border: 0;
+      color: var(--komei-library-accent) !important;
+      font-weight: 500;
+      &:is(:hover, :focus-visible) {
+        background: none;
+        text-decoration: underline;
+        text-underline-offset: 0.28em;
+      }
+    }
+
+    // Each row draws its own length of the spine. It follows wrapped titles
+    // and paginated entries without relying on an absolute page offset.
+    .komei-post-archive-year,
+    .komei-post-archive-item {
+      display: grid;
+      grid-template-columns: clamp(3.25rem, 6vw, 4rem) 11px minmax(0, 1fr);
+      grid-template-areas: "date rail entry";
+      column-gap: clamp(0.55rem, 1.5vw, 1.2rem);
+      margin: 0;
+      padding: 0;
+      border: 0;
+
+      > time {
+        grid-area: date;
+        justify-self: end;
+      }
+      &::before {
+        content: "";
+        grid-area: rail;
+        justify-self: center;
+        align-self: stretch;
+        width: 1px;
+        background: var(--komei-library-line);
+      }
+      &:first-child::before {
+        height: 50%;
+        align-self: end;
+      }
+      &:last-child::before {
+        height: 50%;
+        align-self: start;
+      }
+    }
+    .komei-post-archive-year {
+      min-height: 4rem;
+      time {
+        font-size: clamp(1.5rem, 2.2vw, 1.75rem);
+      }
+      &[data-komei-archive-year="未标注"] time {
+        font: 500 0.95rem var(--bodyFont);
+      }
+      &::after {
+        content: "";
+        grid-area: entry;
+        height: 1px;
+        background: var(--komei-library-line);
+      }
+    }
+    .komei-post-archive-year > span,
+    .komei-post-archive-item__node {
+      grid-area: rail;
+      display: block;
+      box-sizing: border-box;
+      width: 11px;
+      height: 11px;
+      border: 2px solid var(--komei-library-accent);
+      background: var(--komei-library-surface);
+      box-shadow: none;
+    }
+    .komei-post-archive-item__node {
+      width: 5px;
+      height: 5px;
+      border: 0;
+      background: var(--komei-library-accent);
+    }
+    .komei-post-archive-item__body {
+      grid-area: entry;
+      box-sizing: border-box;
+      display: flex;
+      min-height: 4.375rem;
+      padding: 0.6rem 0;
+      gap: 0.2rem 1.25rem;
+      overflow-wrap: anywhere;
+    }
+    .komei-post-archive-item {
+      &:not(:has(+ .komei-post-archive-year)) .komei-post-archive-item__body {
+        border-bottom: 1px solid var(--komei-library-faint);
+      }
+      h3 {
+        flex: 1;
+        font-size: clamp(1.125rem, 1.5vw, 1.3rem);
+        a {
+          white-space: normal;
+          line-height: inherit;
+        }
+      }
+      &:is(:hover, :focus-within) {
+        h3 a {
+          color: var(--komei-library-accent);
+        }
+        .komei-post-archive-item__body {
+          background: none;
+        }
+        .komei-post-archive-item__node {
+          transform: none;
+          background: var(--komei-library-warm);
+        }
+      }
+    }
+    .komei-post-archive-item__category {
+      order: 1;
+      min-width: 5em;
+      max-width: 28%;
+      text-align: right;
+      color: var(--komei-library-accent);
+      font-size: 0.85rem;
+    }
+    .komei-post-archive-item__tags li {
+      color: var(--komei-library-muted);
+      font-size: 0.82rem;
+      white-space: normal;
+    }
+    @media (max-width: 720px) {
+      .komei-post-archive-item__body {
+        flex-direction: column;
+        align-items: flex-start;
+        justify-content: center;
+        h3 {
+          flex: none;
+        }
+      }
+      .komei-post-archive-item__category {
+        order: 0;
+        max-width: 100%;
+        text-align: left;
+      }
+    }
+  }
+}

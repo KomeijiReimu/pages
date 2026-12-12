@@ -2,6 +2,7 @@
 @use "./variables.scss" as *;
 @use "./library";
 @use "./topNavGlass";
+@use "./discovery";
 @use "./reading";
 @use "../components/styles/changelogSubscribe";
 
@@ -4799,6 +4800,7 @@ body.komei-page-is-leaving .sidebar.right {
   box-shadow: none;
 }
 
+@include discovery.styles;
 @include reading.styles;
 
 body[data-note-title-merged] .article-title > a[role="anchor"] {

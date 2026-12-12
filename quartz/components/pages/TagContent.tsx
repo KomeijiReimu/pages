@@ -2,7 +2,6 @@ import { QuartzComponent, QuartzComponentConstructor, QuartzComponentProps } fro
 import style from "../styles/listPage.scss"
 import { PageList, SortFn } from "../PageList"
 import { FullSlug, getAllSegmentPrefixes, resolveRelative, simplifySlug } from "../../util/path"
-import { QuartzPluginData } from "../../plugins/vfile"
 import { Root } from "hast"
 import { htmlToJsx } from "../../util/jsx"
 import { i18n } from "../../i18n"
@@ -50,25 +49,18 @@ export default ((opts?: Partial<TagContentOptions>) => {
           allFiles.flatMap((data) => data.frontmatter?.tags ?? []).flatMap(getAllSegmentPrefixes),
         ),
       ].sort((a, b) => a.localeCompare(b))
-      const tagItemMap: Map<string, QuartzPluginData[]> = new Map()
-      for (const tag of tags) {
-        tagItemMap.set(tag, allPagesWithTag(tag))
-      }
       return (
         <div class="popover-hint">
-          <article class={classes}>
-            <p>{content}</p>
-          </article>
-          <p>{i18n(cfg.locale).pages.tagContent.totalTags({ count: tags.length })}</p>
-          <div>
+          {content && <article class={classes}>{content}</article>}
+          <div class="komei-tag-groups">
             {tags.map((tag) => {
-              const pages = tagItemMap.get(tag)!
+              const pages = allPagesWithTag(tag)
               const listProps = {
                 ...props,
                 allFiles: pages,
               }
 
-              const contentPage = allFiles.filter((file) => file.slug === `tags/${tag}`).at(0)
+              const contentPage = allFiles.find((file) => file.slug === `tags/${tag}`)
 
               const root = contentPage?.htmlAst
               const content =
@@ -76,34 +68,28 @@ export default ((opts?: Partial<TagContentOptions>) => {
                   ? contentPage?.description
                   : htmlToJsx(contentPage.filePath!, root)
 
-              const tagListingPage = `/tags/${tag}` as FullSlug
+              const tagListingPage = `tags/${tag}` as FullSlug
               const href = resolveRelative(fileData.slug!, tagListingPage)
 
               return (
-                <div>
+                <section class="komei-tag-group">
                   <h2>
                     <a class="internal tag-link" href={href}>
                       {tag}
                     </a>
                   </h2>
-                  {content && <p>{content}</p>}
                   <div class="page-listing">
-                    <p>
-                      {i18n(cfg.locale).pages.tagContent.itemsUnderTag({ count: pages.length })}
-                      {pages.length > options.numPages && (
-                        <>
-                          {" "}
-                          <span>
-                            {i18n(cfg.locale).pages.tagContent.showingFirst({
-                              count: options.numPages,
-                            })}
-                          </span>
-                        </>
-                      )}
-                    </p>
+                    {content && <div class="komei-tag-description">{content}</div>}
                     <PageList limit={options.numPages} {...listProps} sort={options?.sort} />
+                    {pages.length > options.numPages && (
+                      <a class="internal komei-tag-more" href={href}>
+                        {i18n(cfg.locale).components.recentNotes.seeRemainingMore({
+                          remaining: pages.length - options.numPages,
+                        })}
+                      </a>
+                    )}
                   </div>
-                </div>
+                </section>
               )
             })}
           </div>

@@ -54,10 +54,11 @@ test("published family follows real note and folder slugs, preserving empty inte
     page("draft.md", "隐藏草稿", { draft: true }),
   ])
   assert.match(html, /这是一个笔记家族/)
-  assert.match(
-    html,
-    /<\/section><p class="kfn-description">&lt;b(?:>|&gt;)普通文本&lt;\/b(?:>|&gt;)<\/p><nav/,
-  )
+  assert.match(html, /<p class="kfn-description">&lt;b(?:>|&gt;)普通文本&lt;\/b(?:>|&gt;)<\/p>/)
+  const intro = html.indexOf('class="kfn-description"')
+  assert.ok(html.indexOf("独立标题") < intro)
+  assert.ok(html.indexOf('href="#kfn-notes"') < intro)
+  assert.ok(intro < html.indexOf('id="kfn-notes"'))
   assert.equal(html.split("独立标题").length - 1, 1)
   assert.match(html, /href="\.\.\/\.\.\/notes\/example\/Start-Here"/)
   assert.match(html, /href="#kfn-notes" data-router-ignore/)

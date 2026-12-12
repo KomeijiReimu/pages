@@ -1,4 +1,4 @@
-import { FullSlug, resolveRelative } from "../util/path"
+import { resolveRelative } from "../util/path"
 import { trieFromAllFiles } from "../util/ctx"
 import { getDocumentFamily } from "../util/documentFamily"
 import {
@@ -14,37 +14,59 @@ type Options = {
   variant?: "cards" | "directory"
 }
 
-type Category = {
-  name: string
-  count: number
-  href: FullSlug
-}
+function collectCategories({ ctx, allFiles }: QuartzComponentProps) {
+  const trie = (ctx.trie ??= trieFromAllFiles(allFiles))
+  const notes = trie.findNode(["notes"])
 
-function collectCategories(allFiles: QuartzComponentProps["allFiles"]): Category[] {
-  const counts = new Map<string, number>()
+  return (notes?.children ?? [])
+    .filter((node) => node.isFolder)
+    .map((folder) => {
+      const label = getKomeiCategoryLabel(folder.slugSegment)
+      const family = getDocumentFamily(ctx, folder.slug)
+      const pages = folder.children.filter(
+        (node) => !node.isFolder && !isKomeiSystemSlug(node.slug),
+      )
+      // Only expose the next level, but count published notes throughout each branch.
+      const subfolders = folder.children
+        .filter((node) => node.isFolder)
+        .map((node) => {
+          const family = getDocumentFamily(ctx, node.slug)
+          return {
+            href: node.slug,
+            title: family ? getKomeiFolderTitle(node.slug, node.data?.title) : node.displayName,
+            family,
+            count: node.entries().filter(([slug]) => !isKomeiSystemSlug(slug)).length,
+          }
+        })
+        .filter((child) => child.count > 0)
+        .sort((a, b) => a.title.localeCompare(b.title))
 
-  for (const file of allFiles) {
-    const slug = file.slug
-    if (!slug || isKomeiSystemSlug(slug)) continue
-
-    const segments = slug.split("/").filter((segment) => segment.length > 0)
-    if (segments[0] !== "notes" || segments.length < 3) continue
-
-    const category = segments[1]
-    counts.set(category, (counts.get(category) ?? 0) + 1)
-  }
-
-  return Array.from(counts, ([name, count]) => ({
-    name,
-    count,
-    href: `notes/${name}/index` as FullSlug,
-  })).sort((left, right) => left.name.localeCompare(right.name))
+      return {
+        href: folder.slug,
+        title: family ? getKomeiFolderTitle(folder.slug, folder.data?.title) : label.label,
+        family,
+        accent: label.accent,
+        description: label.description || folder.data?.frontmatter?.description,
+        count: subfolders.reduce((sum, child) => sum + child.count, pages.length),
+        subfolders,
+        sample: subfolders.length
+          ? subfolders.slice(0, 3).map((child) => child.title)
+          : pages
+              .filter((page) => page.slug !== family?.mainSlug)
+              .slice(0, 2)
+              .map((page) => page.displayName),
+      }
+    })
+    .filter((category) => category.count > 0)
+    .sort((a, b) => a.href.localeCompare(b.href))
 }
 
 export default ((opts?: Options) => {
-  const CategoryOverview: QuartzComponent = ({ allFiles, fileData, ctx }: QuartzComponentProps) => {
-    const categories = collectCategories(allFiles)
+  const CategoryOverview: QuartzComponent = (props: QuartzComponentProps) => {
+    const { fileData } = props
+    const categories = collectCategories(props)
     const variant = opts?.variant ?? "cards"
+    const Title = variant === "directory" ? "h2" : "span"
     const copy: KomeiSectionCopy =
       variant === "directory"
         ? komeijireimuConfig.homepage.sections.categories.directory
@@ -77,33 +99,27 @@ export default ((opts?: Options) => {
         {categories.length > 0 ? (
           <div class="komei-category-overview__grid">
             {categories.map((category, index) => {
-              const label = getKomeiCategoryLabel(category.name)
-              const family = getDocumentFamily(ctx, category.href)
-              const title = family
-                ? getKomeiFolderTitle(
-                    category.href,
-                    (ctx.trie ??= trieFromAllFiles(allFiles)).findNode(category.href.split("/"))
-                      ?.data?.title,
-                  )
-                : label.label
-
-              return (
+              const showChildren = variant === "directory" && category.subfolders.length > 0
+              const description =
+                category.description || (showChildren ? "" : category.sample.join(" · "))
+              const entry = (
                 <a
                   class="komei-category-card"
                   href={resolveRelative(fileData.slug!, category.href)}
-                  style={{ "--komei-category-accent": label.accent }}
+                  style={{ "--komei-category-accent": category.accent }}
                 >
                   <span class="komei-category-card__index" aria-hidden="true">
                     {String(index + 1).padStart(2, "0")}
                   </span>
-                  <span class="komei-category-card__name">{title}</span>
-                  {label.description && (
-                    <span class="komei-category-card__description">{label.description}</span>
+                  <Title class="komei-category-card__name">{category.title}</Title>
+                  {description && (
+                    <span class="komei-category-card__description">{description}</span>
                   )}
                   <span class="komei-category-card__footer">
                     <span class="komei-category-card__count">
-                      {family && "笔记家族 · "}
+                      {category.family && "笔记家族 · "}
                       {category.count} 篇
+                      {showChildren && ` · ${category.subfolders.length} 个子目录`}
                     </span>
                     <span class="komei-category-card__open" aria-hidden="true">
                       <svg
@@ -122,6 +138,33 @@ export default ((opts?: Options) => {
                     </span>
                   </span>
                 </a>
+              )
+
+              if (variant === "cards") return entry
+
+              return (
+                <div class="komei-category-entry">
+                  {entry}
+                  {showChildren && (
+                    <ul class="komei-category-children" aria-label={`${category.title}的子目录`}>
+                      {category.subfolders.map((child) => (
+                        <li>
+                          <a
+                            class="komei-category-child internal"
+                            href={resolveRelative(fileData.slug!, child.href)}
+                            data-no-popover="true"
+                          >
+                            <span>{child.title}</span>
+                            <small>
+                              {child.family && "笔记家族 · "}
+                              {child.count} 篇
+                            </small>
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
               )
             })}
           </div>

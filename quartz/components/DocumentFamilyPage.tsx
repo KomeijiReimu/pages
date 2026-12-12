@@ -89,13 +89,6 @@ export function DocumentFamilyPage({
         </h2>
         <p class="kfn-guide">{guide}</p>
       </section>
-      {family.description && (
-        <p class="kfn-description">
-          {family.description
-            .split(/(?<![\\*])\*\*(?!\s)([^*\n]+?)(?<!\s)\*\*(?!\*)/)
-            .map((part, i) => (i % 2 ? <strong>{part}</strong> : part))}
-        </p>
-      )}
       <nav class="kfn-choices" aria-label="选择笔记">
         <a
           class="kfn-choice internal"
@@ -122,6 +115,13 @@ export function DocumentFamilyPage({
           </a>
         )}
       </nav>
+      {family.description && (
+        <p class="kfn-description">
+          {family.description
+            .split(/(?<![\\*])\*\*(?!\s)([^*\n]+?)(?<!\s)\*\*(?!\*)/)
+            .map((part, i) => (i % 2 ? <strong>{part}</strong> : part))}
+        </p>
+      )}
       {groups.length > 0 && (
         <section class="kfn-index" id="kfn-notes" aria-label={indexLabel} tabIndex={-1}>
           {groups.map((group) => (

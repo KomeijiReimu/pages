@@ -25,7 +25,7 @@
   --kfn-faint: var(--komei-library-faint, var(--lightgray, #b9d0d5));
   container: kfn / inline-size;
   min-width: 0;
-  margin-block: var(--komei-space-4, 1rem) var(--komei-space-6, 2rem);
+  margin-block: 1.25rem var(--komei-space-6, 2rem);
   color: var(--kfn-ink);
   font-family: var(--bodyFont);
   overflow-wrap: anywhere;
@@ -33,9 +33,9 @@
 
 .kfn-family .kfn-choices {
   display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
   align-items: stretch;
-  padding-block: 1rem;
+  padding-block: 0.85rem;
   border-block: 1px solid var(--kfn-line);
 }
 
@@ -80,7 +80,7 @@
   gap: 0.38em;
   max-width: 100%;
   color: var(--kfn-link);
-  font: 600 clamp(1.04rem, 3.65cqi, 1.35rem)/1.45 var(--titleFont);
+  font: 600 clamp(1.04rem, 3.65cqi, 1.35rem)/1.45 var(--headerFont);
 }
 .kfn-family .kfn-destination > :first-child {
   min-width: 0;
@@ -90,7 +90,7 @@
   font: 400 0.91em/1 var(--bodyFont);
 }
 
-/* A small bookplate: the coloured covers sit in the margin, the text on opaque paper. */
+/* Keep the little binding beside the guide, not in its own panel. */
 .kfn-family .kfn-bookplate {
   --kfn-paper: var(--komei-library-surface, var(--light, #f4faf9));
   --kfn-ribbon: var(--komei-library-warm, #a97848);
@@ -99,26 +99,13 @@
     --kfn-cover: color-mix(in srgb, var(--kfn-link) 60%, var(--kfn-ink));
   }
   display: grid;
-  grid-template: "volumes heading" auto "volumes guide" auto / clamp(4.25rem, 9cqi, 5rem) minmax(
+  grid-template: "volumes heading" auto "volumes guide" auto / clamp(3.2rem, 8cqi, 4.2rem) minmax(
       0,
       1fr
     );
   align-content: center;
-  gap: 0.38rem clamp(1rem, 3cqi, 1.8rem);
-  box-sizing: border-box;
-  margin: 0 0 clamp(1rem, 2.8cqi, 1.55rem);
-  padding: clamp(1.15rem, 3cqi, 1.8rem) clamp(1rem, 3.8cqi, 2.2rem);
-  border: 1px solid var(--kfn-line);
-  border-radius: 0.7rem;
-  background-color: var(--kfn-paper);
-  background-image: linear-gradient(
-    110deg,
-    color-mix(in srgb, var(--kfn-ribbon) 8%, transparent),
-    transparent 60%
-  );
-  box-shadow:
-    0 2px 0 -1px var(--kfn-paper),
-    0 3px 0 -1px var(--kfn-line);
+  gap: 0.25rem clamp(0.7rem, 2cqi, 1rem);
+  margin: 0 0 1rem;
 }
 
 .kfn-family .kfn-volumes {
@@ -133,7 +120,7 @@
   align-self: end;
   margin: 0;
   color: var(--kfn-ink);
-  font: 500 clamp(1.18rem, 3.2cqi, 1.42rem)/1.45 var(--titleFont);
+  font: 500 clamp(1.18rem, 3.2cqi, 1.42rem)/1.45 var(--headerFont);
   letter-spacing: 0.055em;
 }
 
@@ -142,13 +129,13 @@
   align-self: start;
   margin: 0;
   color: var(--kfn-muted);
-  font: 400 0.95rem/1.75 var(--bodyFont);
+  font: 400 0.92rem/1.65 var(--bodyFont);
   text-wrap: pretty;
 }
 
 .kfn-family .kfn-description {
   max-width: 60ch;
-  margin: 0 0 1rem;
+  margin: 1.35rem 0;
   color: var(--kfn-ink);
   font: inherit;
   line-height: 1.85;
@@ -159,6 +146,9 @@
 .kfn-family .kfn-index {
   margin-top: 1.15rem;
   scroll-margin-block-start: 6rem;
+}
+.kfn-family .kfn-description + .kfn-index {
+  border-top: 1px solid var(--kfn-line);
 }
 .kfn-family .kfn-group {
   display: grid;
@@ -231,16 +221,16 @@
 
 @container kfn (max-width: 24rem) {
   .kfn-family .kfn-bookplate {
-    grid-template: "volumes heading" auto "guide guide" auto / 2.9rem minmax(0, 1fr);
-    gap: 0.45rem 0.7rem;
-    padding: 0.85rem 1rem 1rem;
+    grid-template-columns: 2.75rem minmax(0, 1fr);
+    gap: 0.2rem 0.55rem;
   }
   .kfn-family .kfn-heading {
     align-self: center;
     letter-spacing: 0.03em;
   }
   .kfn-family .kfn-choices {
-    padding-block: 0.8rem;
+    grid-template-columns: minmax(0, 1fr) minmax(7.25rem, 40%);
+    padding-block: 0.65rem;
   }
   .kfn-family .kfn-index {
     margin-top: 0.8rem;
