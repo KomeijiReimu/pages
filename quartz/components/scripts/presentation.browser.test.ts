@@ -128,6 +128,11 @@ function ready() {
 
 function readyProfile() {
   ready()
+  // The previous viewport ended at the tag cloud. Reload can restore that entry
+  // and dock the controls, so measure the brand row only after returning to the top.
+  evaluate('window.scrollTo({top: 0, behavior: "instant"}); return true')
+  wait(`window.scrollY === 0 && (innerWidth > 1200 ||
+    document.querySelector('.komei-site-header .komei-floating-controls .search-button'))`)
   // The signature is decorative. A usable profile must not wait for an animation library.
   evaluate(`
     const card = document.querySelector(".komei-profile-card")
@@ -141,6 +146,12 @@ function checkHome(mobile: boolean, typography: boolean) {
     noOverflow()
     checkNavigation()
     const card = one(".komei-profile-card")
+    require(one(".komei-home-hero__actions a").hash === "#recent-updates", "home opens recent updates")
+    require(one("#recent-updates .komei-post-cards__all").pathname === "/posts/all/", "archive link")
+    const brand = one(".komei-site-header__brand").getBoundingClientRect()
+    const search = one(".komei-floating-controls .search-button").getBoundingClientRect()
+    if (${mobile}) require(search.left >= brand.right && search.bottom <= brand.bottom + 2,
+      "compact search shares the brand row without overlap")
     const name = one(".komei-profile-card__name-group h2")
     require(name.textContent.trim() === "KomeijiReimu", "profile name must remain unchanged")
     require(one(".komei-profile-card__handle").textContent.trim() === "@brant", "profile handle must remain unchanged")
@@ -165,7 +176,7 @@ function checkHome(mobile: boolean, typography: boolean) {
     if (${typography}) {
       minimumFont(".komei-post-card__body > p:not(.komei-post-card__meta)", 15)
       minimumFont(".komei-post-card__meta, .komei-post-card__meta time", 13)
-      minimumFont(".komei-post-card__tags a", 13)
+      minimumFont(".komei-post-card__topic, .komei-post-card__tags a", 13)
       minimumFont(".komei-post-card h3, .komei-category-card__name", 21)
       minimumFont(".komei-profile-card__name-group h2", 18)
       minimumFont(".komei-profile-card__motto", 14)
@@ -183,6 +194,9 @@ function checkNote(desktop: boolean) {
     checkNavigation()
     const article = one(".center > article")
     require(visible(article) && article.textContent.trim().length > 0, "note body must remain visible")
+    require(document.body.dataset.notePage === "true", "note reading paper")
+    if (scrollY === 0) require(article.getBoundingClientRect().top < innerHeight * 0.65,
+      "sidebars must not displace the beginning of the article")
     require(document.querySelector(".toc-content a[data-for]"), "PRESENTATION_NOTE_PATH must contain a TOC")
     const canvas = document.createElement("canvas")
     canvas.width = canvas.height = 1
@@ -256,7 +270,7 @@ test(
           })()`)
         })
       }
-      for (const width of [1440, 1280, 390]) {
+      for (const width of [1440, 1280, 1200, 390]) {
         for (const theme of ["light", "dark"]) {
           await t.test(
             `direct note ${width}px ${theme}: transparent static header, body and no GSAP`,

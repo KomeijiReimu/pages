@@ -19,12 +19,19 @@ function PhotoFigure({ photo, className }: { photo: GalleryPhoto; className: str
         <img
           src={photo.src}
           alt={photo.alt}
+          aria-label={`查看大图：${photo.alt}`}
           width={photo.width}
           height={photo.height}
           loading="lazy"
           decoding="async"
           fetchpriority="low"
         />
+        <span class="komei-media-cue" aria-hidden="true">
+          <span>查看大图</span>
+          <svg width="16" height="16" viewBox="0 0 20 20">
+            <path d="M3 8V3h5m4 0h5v5m0 4v5h-5m-4 0H3v-5" />
+          </svg>
+        </span>
       </span>
     </figure>
   )

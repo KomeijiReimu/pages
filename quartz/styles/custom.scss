@@ -2,6 +2,7 @@
 @use "./variables.scss" as *;
 @use "./library";
 @use "./topNavGlass";
+@use "./home";
 @use "./discovery";
 @use "./reading";
 @use "../components/styles/changelogSubscribe";
@@ -4800,6 +4801,7 @@ body.komei-page-is-leaving .sidebar.right {
   box-shadow: none;
 }
 
+@include home.styles;
 @include discovery.styles;
 @include reading.styles;
 

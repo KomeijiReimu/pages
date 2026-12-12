@@ -53,6 +53,7 @@ export type KomeiHomeModule = {
 
 export type KomeiHeroBackground = {
   src?: string
+  mobileSrc?: string
   opacity?: string
   position?: string
   size?: string
@@ -83,6 +84,7 @@ export type KomeiMusicTrack = {
   tags: readonly string[]
   lyrics?: string
   cover?: string
+  thumbnail?: string
   active?: boolean
 }
 
@@ -186,7 +188,7 @@ export const komeijireimuConfig = {
     secondaryOrb: "color-mix(in srgb, var(--tertiary) 24%, transparent)",
     grid: "color-mix(in srgb, var(--gray) 18%, transparent)",
     grainOpacity: "0.2",
-    image: "url('/static/background (3).jpg')",
+    image: "url('/static/home/background.webp')",
     imageOpacity: "0.2",
     imageSize: "cover",
     imagePosition: "center top",
@@ -200,7 +202,7 @@ export const komeijireimuConfig = {
     secondaryOrb: "color-mix(in srgb, var(--tertiary) 4%, transparent)",
     grid: "color-mix(in srgb, var(--gray) 4%, transparent)",
     grainOpacity: "0.06",
-    image: "linear-gradient(180deg, #101e2570, #101e25b0 80%), url('/static/background (3).jpg')",
+    image: "linear-gradient(180deg, #101e2570, #101e25b0 80%), url('/static/home/background.webp')",
     imageOpacity: "0.32",
     imageSize: "cover",
     imagePosition: "center",
@@ -263,10 +265,11 @@ export const komeijireimuConfig = {
       eyebrow: "不动的大图书馆",
       title: "相信的心就是你的魔法",
       titleLines: ["相信的心", "就是你的魔法"],
-      primaryAction: { label: "阅读最新文章", href: "/posts/" },
-      secondaryAction: { label: "浏览标签", href: "/tags/" },
+      primaryAction: { label: "查看最近更新", href: "#recent-updates" },
+      secondaryAction: { label: "按专题阅读", href: "/categories/" },
       background: {
-        src: "/static/back (2).jpg",
+        src: "/static/home/hero.webp",
+        mobileSrc: "/static/home/hero-mobile.webp",
         opacity: "1",
         position: "center",
         size: "cover",
@@ -388,6 +391,7 @@ export const komeijireimuConfig = {
           tags: ["写作"],
           lyrics: "",
           cover: "/static/music/张明敏 - 我的中国心.jpg",
+          thumbnail: "/static/home/zhang-mingmin-small.webp",
           link: "https://music.163.com/#/song?id=195373",
           active: true,
         },
@@ -401,7 +405,8 @@ export const komeijireimuConfig = {
           mood: "",
           tags: ["写作"],
           lyrics: "",
-          cover: "/static/music/酔恋花 -suirenka- - Stack.png",
+          cover: "/static/home/suirenka.webp",
+          thumbnail: "/static/home/suirenka-small.webp",
           link: "https://music.163.com/#/song?id=707720",
           active: true,
         },
@@ -415,7 +420,8 @@ export const komeijireimuConfig = {
           mood: "",
           tags: ["写作"],
           lyrics: "",
-          cover: "/static/music/魂音泉 - 幻灯花(feat. アリレム).jpg",
+          cover: "/static/home/gentouka.webp",
+          thumbnail: "/static/home/gentouka-small.webp",
           link: "https://music.163.com/#/song?id=40915589",
           active: true,
         },
@@ -429,7 +435,8 @@ export const komeijireimuConfig = {
           mood: "",
           tags: ["写作"],
           lyrics: "",
-          cover: "/static/music/最も澄みわたる空と海.jpg",
+          cover: "/static/home/sky-sea.webp",
+          thumbnail: "/static/home/sky-sea-small.webp",
           link: "https://www.bilibili.com/video/BV1q7411H73c",
           active: true,
         },
@@ -444,6 +451,7 @@ export const komeijireimuConfig = {
           tags: ["写作"],
           lyrics: "",
           cover: "/static/music/東方萃夢想 (Arrange) - 黄昏フロンティア 上海アリス幻樂団.jpg",
+          thumbnail: "/static/home/suimusou-small.webp",
           link: "https://music.163.com/#/song?id=22766004",
           active: true,
         },

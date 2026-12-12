@@ -276,7 +276,7 @@ const musicPlayerScript = `
         if (link) {
           coverLink.href = link
           coverLink.setAttribute("aria-disabled", "false")
-          coverLink.setAttribute("aria-label", "打开 " + title + " 的曲目链接")
+          coverLink.setAttribute("aria-label", (isInternalLink ? "打开 " : "在新标签页打开 ") + title + " 的曲目链接")
         } else {
           coverLink.removeAttribute("href")
           coverLink.setAttribute("aria-disabled", "true")
@@ -285,8 +285,10 @@ const musicPlayerScript = `
         coverLink.classList.toggle("internal", isInternalLink)
         coverLink.classList.toggle("is-disabled", !link)
         if (link && !isInternalLink) {
-          coverLink.setAttribute("rel", "noreferrer")
+          coverLink.setAttribute("target", "_blank")
+          coverLink.setAttribute("rel", "noopener noreferrer")
         } else {
+          coverLink.removeAttribute("target")
           coverLink.removeAttribute("rel")
         }
       }
@@ -615,6 +617,7 @@ const HomeModules: QuartzComponent = ({ fileData }: QuartzComponentProps) => {
     : music.coverFallback
   const activeTrackPlayable = activeTrack ? isConfiguredPlayableTrack(activeTrack) : false
   const activeTrackLink = musicTrackLink(slug, activeTrack?.link)
+  const externalCover = activeTrackLink.href && !activeTrackLink.internal
 
   return (
     <section class="komei-home-modules" aria-labelledby="komei-modules-title">
@@ -651,12 +654,11 @@ const HomeModules: QuartzComponent = ({ fileData }: QuartzComponentProps) => {
                       aria-disabled={activeTrackLink.href ? "false" : "true"}
                       aria-label={
                         activeTrackLink.href
-                          ? `打开 ${activeTrack.title} 的曲目链接`
+                          ? `${externalCover ? "在新标签页" : ""}打开 ${activeTrack.title} 的曲目链接`
                           : `${activeTrack.title} 曲目信息`
                       }
-                      rel={
-                        activeTrackLink.href && !activeTrackLink.internal ? "noreferrer" : undefined
-                      }
+                      target={externalCover ? "_blank" : undefined}
+                      rel={externalCover ? "noopener noreferrer" : undefined}
                     >
                       <img
                         data-komei-music-cover
@@ -664,6 +666,12 @@ const HomeModules: QuartzComponent = ({ fileData }: QuartzComponentProps) => {
                         alt={`${activeTrack.title} 封面`}
                         loading="lazy"
                       />
+                      <span class="komei-media-cue" aria-hidden="true">
+                        外链
+                        <svg width="16" height="16" viewBox="0 0 20 20">
+                          <path d="M4.5 15.5 15.5 4.5m-9 0h9v9" />
+                        </svg>
+                      </span>
                       <span class="komei-music-player__cover-caption" data-komei-music-cover-title>
                         {activeTrack.title}
                       </span>
@@ -752,7 +760,11 @@ const HomeModules: QuartzComponent = ({ fileData }: QuartzComponentProps) => {
                       <span>{music.label}</span>
                       <strong>{tracks.length} 首</strong>
                     </div>
-                    <ol class="komei-music-player__playlist" aria-label="播放列表">
+                    <ol
+                      class="komei-music-player__playlist"
+                      data-expanded={tracks.length <= 5 ? "true" : undefined}
+                      aria-label="播放列表"
+                    >
                       {tracks.map((track) => {
                         const trackPlayable = isConfiguredPlayableTrack(track)
                         const trackCover = track.cover ?? music.coverFallback
@@ -761,7 +773,7 @@ const HomeModules: QuartzComponent = ({ fileData }: QuartzComponentProps) => {
 
                         return (
                           <li
-                            class={`${track.active ? "is-active " : ""}${trackPlayable ? "is-playable" : "is-unavailable"}`}
+                            class={`${track === activeTrack ? "is-active " : ""}${trackPlayable ? "is-playable" : "is-unavailable"}`}
                           >
                             <button
                               type="button"
@@ -774,18 +786,20 @@ const HomeModules: QuartzComponent = ({ fileData }: QuartzComponentProps) => {
                               data-mood={trackMood}
                               data-duration={track.duration}
                               data-lyrics={track.lyrics}
-                              data-cover={track.cover ?? music.coverFallback}
+                              data-cover={trackCover}
                               data-link={trackLink.href}
                               data-link-internal={trackLink.internal ? "true" : "false"}
                               data-tags={track.tags.join("|")}
                               aria-disabled={trackPlayable ? "false" : "true"}
-                              aria-pressed={track.active ? "true" : "false"}
+                              aria-pressed={track === activeTrack ? "true" : "false"}
                               aria-label={`选择曲目 ${track.title}`}
                             >
                               <img
                                 class="komei-music-player__track-cover"
-                                src={trackCover}
+                                src={track.thumbnail ?? trackCover}
                                 alt=""
+                                width="48"
+                                height="48"
                                 loading="lazy"
                               />
                               <span class="komei-music-player__track-copy">

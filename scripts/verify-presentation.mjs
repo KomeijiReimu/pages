@@ -199,7 +199,18 @@ if (home) {
   ])
     check(Boolean(section(name)), `首页：缺少真实模块 ${name}`)
   check(text(section("komei-home-hero")).includes("相信的心就是你的魔法"), "首页：Hero 主句缺失")
-  validLinks(section("komei-home-hero"), "komei-button", home.file, "Hero")
+  const actions = blocks(section("komei-home-hero"), "a").filter((a) => hasClass(a, "komei-button"))
+  check(
+    actions.length === 2 &&
+      attr(actions[0], "href") === "#recent-updates" &&
+      attr(section("komei-post-cards"), "id") === "recent-updates",
+    "首页：主按钮必须定位本页最近更新",
+  )
+  check(
+    localFile(attr(actions[1] ?? "", "href"), home.file) ===
+      path.join(outputDir, "categories/index.html"),
+    "首页：次按钮必须指向专题页",
+  )
   validLinks(
     blocks(section("komei-post-cards"), "h3").join(""),
     "internal",

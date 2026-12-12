@@ -7,7 +7,8 @@ import {
 import { changelogSubscriptionUrls } from "./ChangelogSubscription"
 import { QuartzComponent, QuartzComponentConstructor, QuartzComponentProps } from "./types"
 
-function routeHref(slug: FullSlug, href: `/${string}`): string {
+function routeHref(slug: FullSlug, href: `/${string}` | `#${string}`): string {
+  if (href.startsWith("#")) return href
   if (href === "/") return pathToRoot(slug)
 
   const route = href.replace(/^\/+|\/+$/g, "")
@@ -174,6 +175,7 @@ function heroBannerStyle(background: typeof komeijireimuConfig.homepage.hero.bac
 
   return [
     `--komei-hero-bg-image: url("${background.src.replace(/"/g, "%22")}")`,
+    `--komei-hero-bg-mobile: url("${(background.mobileSrc ?? background.src).replace(/"/g, "%22")}")`,
     `--komei-hero-bg-opacity: ${background.opacity ?? "0.14"}`,
     `--komei-hero-bg-position: ${background.position ?? "center"}`,
     `--komei-hero-bg-size: ${background.size ?? "cover"}`,
@@ -307,6 +309,7 @@ const HomeHero: QuartzComponent = ({ fileData, cfg }: QuartzComponentProps) => {
           <a
             class="internal komei-button komei-button--primary"
             href={routeHref(slug, hero.primaryAction.href)}
+            data-no-popover="true"
           >
             {hero.primaryAction.label}
           </a>

@@ -397,6 +397,26 @@ test("music initialization preserves the viewport and selected-track UI without 
     })
 })
 
+test("the active cover opens external tracks separately and clears that cue on internal tracks", () => {
+  const f = fixture()
+  const { buttons, slots } = f.mounted
+  const link = slots.get("cover-link")!
+  buttons[0].setAttribute("data-link", "https://music.example.com/album")
+  buttons[0].setAttribute("data-link-internal", "false")
+  f.nav()
+  buttons[0].dispatchEvent(new Event("click"))
+  assert.equal(link.getAttribute("target"), "_blank")
+  assert.equal(link.getAttribute("rel"), "noopener noreferrer")
+  assert.match(link.getAttribute("aria-label")!, /新标签页/)
+  assert.equal(slots.get("cover")!.src, "/0.png")
+  buttons[1].dispatchEvent(new Event("click"))
+  assert.equal(link.getAttribute("target"), null)
+  assert.equal(link.getAttribute("rel"), null)
+  assert.equal(link.getAttribute("href"), "/notes/example")
+  assert.doesNotMatch(link.getAttribute("aria-label")!, /新标签页/)
+  f.cleanup()
+})
+
 test("user selection reveals only the playlist by minimum distance and clamps both edges", async (t) => {
   const cases = [
     { name: "already visible", initial: 50, top: 70, height: 20, expected: 50, writes: 0 },
