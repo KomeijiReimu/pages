@@ -34,6 +34,7 @@ function highlightedText(text: string, query: string): DocumentFragment {
 }
 
 function queryParts(query: string) {
+  query = query.trim()
   if (!query.startsWith("#")) return { text: query, tag: undefined }
   const [tag, ...words] = query.slice(1).trim().split(/\s+/)
   return { text: words.join(" "), tag }
@@ -86,7 +87,7 @@ function setupSearch(searchElement: Element, currentSlug: FullSlug) {
     if (sidebar) sidebar.style.zIndex = ""
     clearResults()
     searchLayout!.classList.remove("display-results")
-    if (restoreFocus) searchButton!.focus()
+    if (restoreFocus) searchButton!.focus({ preventScroll: true })
   }
 
   function showSearch(tags = false) {
@@ -130,27 +131,54 @@ function setupSearch(searchElement: Element, currentSlug: FullSlug) {
     results.append(card)
   }
 
-  function selectResult(card: HTMLAnchorElement, focus = false) {
+  function selectResult(card: HTMLAnchorElement) {
     const hit = hits.get(card)
-    if (!hit || !results.contains(card) || disposed) return
+    if (!hit || !results.contains(card) || disposed || currentHover === card) return
     currentHover?.classList.remove("focus")
     currentHover = card
     card.classList.add("focus")
-    if (focus) card.focus()
     if (!preview) return
+    const { text } = queryParts(currentQuery)
+    const url = new URL(card.href)
+    url.hash = ""
     const inner = document.createElement("div")
     inner.className = "preview-inner"
     const title = document.createElement("h2")
-    title.append(highlightedText(hit.title, queryParts(currentQuery).text))
+    const original = document.createElement("a")
+    original.href = url.href
+    original.draggable = false
+    original.title = "打开原文"
+    original.append(highlightedText(hit.title, text))
+    title.append(original)
     inner.append(title)
-    for (const paragraph of hit.preview.split(/\n{2,}/).filter(Boolean)) {
-      const p = document.createElement("p")
-      for (const [index, line] of paragraph.split("\n").entries()) {
-        if (index) p.append(document.createElement("br"))
-        p.append(highlightedText(line, queryParts(currentQuery).text))
+
+    // Slice before splitting paragraphs: offsets include the original newlines.
+    const matches = text ? hit.matches : undefined
+    let paragraph = document.createElement("p")
+    const appendContext = (context: string) => {
+      for (const [index, part] of context.split(/\n{2,}/).entries()) {
+        if (index) {
+          inner.append(paragraph)
+          paragraph = document.createElement("p")
+        }
+        if (part) paragraph.append(matches ? part : highlightedText(part, text))
       }
-      inner.append(p)
     }
+    let cursor = 0
+    for (const { start, end, hash } of matches ?? []) {
+      appendContext(hit.preview.slice(cursor, start))
+      const link = document.createElement("a")
+      url.hash = hash
+      link.href = url.href
+      link.className = "highlight"
+      link.draggable = false
+      link.title = "在正文中查看"
+      link.textContent = hit.preview.slice(start, end)
+      paragraph.append(link)
+      cursor = end
+    }
+    appendContext(hit.preview.slice(cursor))
+    if (paragraph.hasChildNodes()) inner.append(paragraph)
     preview.replaceChildren(inner)
     preview.scrollTop = 0
   }
@@ -160,7 +188,7 @@ function setupSearch(searchElement: Element, currentSlug: FullSlug) {
     const card = document.createElement("a")
     card.className = "result-card"
     const url = new URL(resolveRelative(currentSlug, hit.slug as FullSlug), location.toString())
-    if (hit.anchor) url.hash = encodeURIComponent(hit.anchor)
+    if (text) url.hash = hit.primary ?? (hit.anchor ? encodeURIComponent(hit.anchor) : "")
     card.href = url.toString()
     const title = document.createElement("h3")
     title.className = "card-title"
@@ -186,10 +214,32 @@ function setupSearch(searchElement: Element, currentSlug: FullSlug) {
     hits.set(card, hit)
     card.addEventListener("mouseenter", () => selectResult(card))
     card.addEventListener("focus", () => selectResult(card))
-    card.addEventListener("click", (event) => {
-      if (!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) hideSearch()
-    })
     return card
+  }
+
+  function onResultClick(event: MouseEvent) {
+    if (!(event.target instanceof Element)) return
+    const link = event.target.closest("a[href]")
+    if (preview?.contains(event.target)) {
+      const selection = window.getSelection()
+      if (
+        (!link || event.detail > 0) &&
+        selection &&
+        !selection.isCollapsed &&
+        selection.containsNode(preview, true)
+      ) {
+        event.preventDefault()
+        event.stopPropagation() // Don't let the SPA router navigate after dragging to copy.
+        return
+      }
+      if (!link) {
+        const first = event.target.closest("p")?.querySelector("a.highlight")
+        first?.dispatchEvent(new MouseEvent("click", event))
+        return
+      }
+    }
+    if (link && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey)
+      hideSearch(false)
   }
 
   async function runSearch(query: string, instance: number, sequence: number) {
@@ -245,13 +295,11 @@ function setupSearch(searchElement: Element, currentSlug: FullSlug) {
     }
     const cards = [...results.querySelectorAll<HTMLAnchorElement>("a.result-card:not(.no-match)")]
     // The retry button keeps its native Enter/Tab behavior.
-    if (!cards.length || document.activeElement instanceof HTMLButtonElement) return
+    const active = document.activeElement
+    if (!cards.length || active instanceof HTMLButtonElement) return
     if (event.key === "Enter") {
-      const active = document.activeElement
-      const target = cards.includes(active as HTMLAnchorElement)
-        ? (active as HTMLAnchorElement)
-        : (currentHover ?? cards[0])
-      if (active === target) return // native activation preserves modifier keys
+      if (active instanceof HTMLAnchorElement && searchLayout!.contains(active)) return
+      const target = currentHover ?? cards[0]
       event.preventDefault()
       target.dispatchEvent(
         new MouseEvent("click", {
@@ -263,14 +311,30 @@ function setupSearch(searchElement: Element, currentSlug: FullSlug) {
           altKey: event.altKey,
         }),
       )
-    } else if (["ArrowDown", "ArrowUp", "Tab"].includes(event.key)) {
+    } else if (event.key === "Tab") {
       event.preventDefault()
-      const activeIndex = cards.indexOf(document.activeElement as HTMLAnchorElement)
-      const backwards = event.key === "ArrowUp" || (event.key === "Tab" && event.shiftKey)
+      if (active instanceof HTMLAnchorElement && results.contains(active)) selectResult(active)
+      const links = preview?.offsetWidth
+        ? [...preview.querySelectorAll<HTMLAnchorElement>("a[href]")]
+        : []
+      // Arrow keys switch results. Tab explores the selected note, or all cards on mobile.
+      const stops = links.length
+        ? [searchBar!, currentHover ?? cards[0], ...links]
+        : [searchBar!, ...cards]
+      const index = Math.max(
+        0,
+        stops.findIndex((stop) => stop === active),
+      )
+      stops[(index + (event.shiftKey ? -1 : 1) + stops.length) % stops.length].focus()
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault()
+      const selected = preview?.contains(active) ? currentHover : active
+      const activeIndex = cards.findIndex((card) => card === selected)
+      const backwards = event.key === "ArrowUp"
       const next =
         activeIndex < 0 ? (backwards ? cards.length - 1 : 0) : activeIndex + (backwards ? -1 : 1)
       if (next < 0 || next >= cards.length) searchBar!.focus()
-      else selectResult(cards[next], true)
+      else cards[next].focus()
     }
   }
 
@@ -293,6 +357,7 @@ function setupSearch(searchElement: Element, currentSlug: FullSlug) {
   searchBar.addEventListener("input", onInput)
   searchBar.addEventListener("compositionstart", onCompositionStart)
   searchBar.addEventListener("compositionend", onCompositionEnd)
+  searchLayout.addEventListener("click", onResultClick)
   container.addEventListener("click", onOutside)
   document.addEventListener("keydown", shortcutHandler)
   document.addEventListener("prenav", onNavigate)
@@ -303,6 +368,7 @@ function setupSearch(searchElement: Element, currentSlug: FullSlug) {
     searchBar.removeEventListener("input", onInput)
     searchBar.removeEventListener("compositionstart", onCompositionStart)
     searchBar.removeEventListener("compositionend", onCompositionEnd)
+    searchLayout.removeEventListener("click", onResultClick)
     container.removeEventListener("click", onOutside)
     document.removeEventListener("keydown", shortcutHandler)
     document.removeEventListener("prenav", onNavigate)

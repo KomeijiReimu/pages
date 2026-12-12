@@ -4,6 +4,56 @@
 @use "./topNavGlass";
 @use "../components/styles/changelogSubscribe";
 
+// Keep the cue out of the text tree, including code that swaps paint fragments.
+@property --reading-tint {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 100%;
+}
+
+@keyframes reading-cue {
+  to {
+    --reading-tint: 0%;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-reading-target] {
+    animation: reading-cue 400ms ease-out 1.4s forwards;
+  }
+}
+
+::highlight(quartz-hit) {
+  background-color: color-mix(
+    in srgb,
+    var(--tertiary) calc(var(--reading-tint) * 0.55),
+    transparent
+  );
+}
+
+[data-reading-target="block"] {
+  --cue: color-mix(in srgb, var(--tertiary) calc(var(--reading-tint) * 0.23), transparent);
+  background-image: linear-gradient(var(--cue), transparent);
+  background-repeat: no-repeat;
+  background-size: 100% 4rem;
+}
+
+blockquote[data-reading-target="block"] {
+  border-inline-start-color: color-mix(
+    in srgb,
+    var(--secondary) var(--reading-tint),
+    var(--lightgray)
+  );
+}
+
+// A cold document can be positioned by the browser before the router loads.
+article :target {
+  scroll-margin-top: 35vh;
+  @media all and ($mobile) {
+    scroll-margin-top: max(0px, calc(35vh - 4rem));
+  }
+}
+
 :root {
   --komei-space-1: 0.25rem;
   --komei-space-2: 0.5rem;

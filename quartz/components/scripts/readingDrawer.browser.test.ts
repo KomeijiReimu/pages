@@ -25,6 +25,8 @@ const wait = (expression: string) => browser("wait", "--fn", expression)
 const open = (view: "toc" | "explorer" = "toc") => {
   browser("click", ".reading-tools__entry")
   wait('document.querySelector("dialog.reading-drawer[open]")')
+  // The sheet starts 24px below the viewport. Measure its resting geometry.
+  wait('getComputedStyle(document.querySelector(".reading-drawer__panel")).transform === "none"')
   evaluate(
     `const tab=document.querySelector('.reading-drawer__tabs [data-reading-view="${view}"]'); if (tab?.checkVisibility()) tab.click()`,
   )
@@ -156,7 +158,9 @@ test("reading drawers: mobile, lifecycle, anchors and desktop", { skip: !article
         const heading = document.getElementById(decodeURIComponent(location.hash.slice(1)))
         if (!heading) return false
         const rect = heading.getBoundingClientRect()
-        return Math.abs(rect.top) <= 2 && rect.bottom > 0 && rect.top < innerHeight
+        const maxY = document.documentElement.scrollHeight - innerHeight
+        const expected = Math.max(0, Math.min(maxY, rect.top + scrollY - innerHeight * 0.35))
+        return Math.abs(scrollY - expected) <= 2 && rect.bottom > 0 && rect.top < innerHeight
       })()`)
       closed()
       check(

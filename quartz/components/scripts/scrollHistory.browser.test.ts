@@ -71,7 +71,8 @@ test(
       <a id="to-hash" href="${path}#heading">heading</a></nav>
       <div class="toc"><button data-reading-drawer="toc" aria-controls="toc-content">TOC</button>
       <div id="toc-content" class="toc-content"><a id="drawer-b" href="/b">B drawer</a></div></div>
-      <main><h1>${path}</h1><div id="spacer"></div><h2 id="heading">heading</h2><div style="height:1500px"></div></main>
+      <main><h1>${path}</h1><div id="spacer"></div><h2 id="heading">heading</h2><div style="height:1500px"></div>
+      <blockquote class="callout is-collapsible is-collapsed"><div class="callout-content" style="display:grid;grid-template-rows:0fr"><blockquote id="question" style="overflow:hidden"><p style="height:1500px">A long block</p></blockquote></div></blockquote></main>
       <!--${"x".repeat(padding)}--></div></body></html>`
     }
     const server = createServer((req, res) => {
@@ -270,7 +271,7 @@ test(
           await scroll(2000)
           await browser("click", "#to-hash")
           await wait(
-            "location.hash==='#heading' && Math.abs(document.querySelector('#heading').getBoundingClientRect().top)<2",
+            "location.hash==='#heading' && Math.abs(document.querySelector('#heading').getBoundingClientRect().top - innerHeight * .35)<2",
           )
           await scroll(2800)
           await browser("back")
@@ -281,6 +282,30 @@ test(
           await check(
             "Math.abs(scrollY-2800)<=2 && !document.body.classList.contains('komei-page-is-leaving')",
             "hash traversal restores without orphan transition classes",
+          )
+        },
+      )
+      await t.test(
+        "cold, SPA, heavy and native links reveal block starts and release the cue",
+        async () => {
+          await open("/block#question")
+          for (const path of ["/block", "/c", "/heavy", "/native"]) {
+            if (path !== "/block") await nav(`${path}#question`)
+            await at(path)
+            console.log(
+              "block landing",
+              path,
+              await evaluate(
+                `const el=document.getElementById('question');return {top:el.getBoundingClientRect().top, height:el.offsetHeight, cue:el.dataset.readingTarget, viewport:innerHeight, y:scrollY}`,
+              ),
+            )
+            await wait(`document.querySelector('#question[data-reading-target]')?.offsetHeight > innerHeight &&
+              Math.abs(document.getElementById('question').getBoundingClientRect().top - innerHeight * .35) <= 2`)
+          }
+          await wait("!document.querySelector('[data-reading-target]')")
+          await check(
+            "Math.abs(document.getElementById('question').getBoundingClientRect().top - innerHeight * .35) <= 2",
+            "cue release preserves block location",
           )
         },
       )

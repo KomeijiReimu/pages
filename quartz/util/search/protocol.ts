@@ -7,7 +7,8 @@ export type SearchDocument = {
   title: string
   tags: string[]
   text: string
-  paragraphs: TextRange[]
+  // A block may resume after a nested block. offset excludes synthetic separators.
+  paragraphs: (TextRange & { block?: number; offset?: number })[]
   headings: (TextRange & { id: string })[]
 }
 export type SearchHit = {
@@ -17,6 +18,8 @@ export type SearchHit = {
   snippet: string
   preview: string
   anchor?: string
+  primary?: string
+  matches?: (TextRange & { hash: string })[]
 }
 export type SearchAsset = { url: string; sha256: string }
 export type SearchManifest = {
@@ -103,7 +106,13 @@ export function assertShard(
     const range = (r: unknown) =>
       record(r) && count(r.start) && count(r.end) && r.start <= r.end && r.end <= length
     if (
-      !doc.paragraphs.every(range) ||
+      !doc.paragraphs.every(
+        (p) =>
+          range(p) &&
+          (p.block === undefined || count(p.block)) &&
+          (p.offset === undefined ||
+            (p.block !== undefined && count(p.offset) && p.offset <= p.start)),
+      ) ||
       !doc.headings.every((h) => range(h) && typeof h.id === "string")
     )
       throw new Error("Invalid search text offsets")
@@ -111,15 +120,35 @@ export function assertShard(
 }
 
 export function isSearchHit(v: unknown): v is SearchHit {
-  return (
-    record(v) &&
-    typeof v.slug === "string" &&
-    typeof v.title === "string" &&
-    strings(v.tags) &&
-    typeof v.snippet === "string" &&
-    typeof v.preview === "string" &&
-    (v.anchor === undefined || typeof v.anchor === "string")
+  const fragment = (hash: unknown) => typeof hash === "string" && /^#\S+$/.test(hash)
+  if (
+    !record(v) ||
+    typeof v.slug !== "string" ||
+    typeof v.title !== "string" ||
+    !strings(v.tags) ||
+    typeof v.snippet !== "string" ||
+    typeof v.preview !== "string" ||
+    (v.anchor !== undefined && typeof v.anchor !== "string") ||
+    (v.primary !== undefined && !fragment(v.primary))
   )
+    return false
+  if (v.matches === undefined) return true
+  if (!Array.isArray(v.matches)) return false
+  let end = 0
+  for (const m of v.matches) {
+    if (
+      !record(m) ||
+      !count(m.start) ||
+      !count(m.end) ||
+      m.start < end ||
+      m.start >= m.end ||
+      m.end > v.preview.length ||
+      !fragment(m.hash)
+    )
+      return false
+    end = m.end
+  }
+  return true
 }
 
 export function assetUrl(asset: SearchAsset, manifestUrl: string): URL {

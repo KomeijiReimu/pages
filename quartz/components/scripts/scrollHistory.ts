@@ -1,3 +1,5 @@
+import { anchorId, readingTarget } from "./readingTarget"
+
 export type ScrollPosition = { x: number; y: number }
 export type ScrollEntry = { id: string; url: string; position?: ScrollPosition }
 export type RouteCommit = {
@@ -31,16 +33,25 @@ export function savedScrollEntry(win: Window): ScrollEntry | undefined {
   if (entry(candidate) && candidate.url === win.location.href) return candidate
 }
 
+function readingPosition(win: Window, top?: number): ScrollPosition {
+  if (top === undefined) return { x: 0, y: 0 }
+  const height = win.document.documentElement.clientHeight
+  // Article headers are static. Only deduct chrome that covers the destination.
+  const header = win.document.querySelector<HTMLElement>(".page-header > header")
+  let inset = 0
+  if (header) {
+    const style = win.getComputedStyle(header)
+    if (style.position === "sticky" || style.position === "fixed") {
+      inset = Math.min(height, header.getBoundingClientRect().height + (parseFloat(style.top) || 0))
+    }
+  }
+  return { x: 0, y: Math.max(0, top + win.scrollY - inset - (height - inset) * 0.35) }
+}
+
 export function scrollDestination(win: Window, url: URL, saved?: ScrollPosition): ScrollPosition {
   if (saved) return saved
-  let id = url.hash.slice(1)
-  try {
-    id = decodeURIComponent(id)
-  } catch {
-    /* Keep malformed hashes literal. */
-  }
-  const el = id ? win.document.getElementById(id) : null
-  return { x: 0, y: el ? el.getBoundingClientRect().top + win.scrollY : 0 }
+  const el = url.hash ? win.document.getElementById(anchorId(url.hash.slice(1))) : null
+  return readingPosition(win, el?.getBoundingClientRect().top)
 }
 
 function watchScrollInput(win: Window, stop: () => void, signal: AbortSignal) {
@@ -77,6 +88,25 @@ declare global {
   }
 }
 
+function atPosition(win: Window, p: ScrollPosition) {
+  const root = win.document.documentElement
+  return (
+    Math.abs(win.scrollY - Math.min(p.y, root.scrollHeight - root.clientHeight)) <= 1 &&
+    Math.abs(win.scrollX - Math.min(p.x, root.scrollWidth - root.clientWidth)) <= 1
+  )
+}
+
+function atNativeAnchor(win: Window) {
+  const target = win.document.querySelector(":target")
+  if (!target) return false
+  const y = target.getBoundingClientRect().top + win.scrollY
+  if (atPosition(win, { x: 0, y })) return true
+  const padding =
+    parseFloat(win.getComputedStyle(win.document.documentElement).scrollPaddingTop) || 0
+  const margin = parseFloat(win.getComputedStyle(target).scrollMarginTop) || 0
+  return atPosition(win, { x: 0, y: Math.max(0, y - padding - margin) })
+}
+
 // The classic head script runs before the deferred router. Only entries that
 // could need a restore need to remember input during this gap.
 export function watchInitialScroll(win: Window) {
@@ -93,21 +123,8 @@ export function watchInitialScroll(win: Window) {
   const noteMovement = () => {
     if (!win.scrollY && !win.scrollX) return
     // An initial native anchor jump or a native restoration is not a drag.
-    const root = win.document.documentElement
-    const at = (p: ScrollPosition) =>
-      Math.abs(win.scrollY - Math.min(p.y, root.scrollHeight - root.clientHeight)) <= 1 &&
-      Math.abs(win.scrollX - Math.min(p.x, root.scrollWidth - root.clientWidth)) <= 1
-    if (saved?.position && at(saved.position)) return
-    if (url.hash) {
-      const target = win.document.querySelector(":target")
-      if (target) {
-        const p = scrollDestination(win, url)
-        if (at(p)) return
-        const padding = parseFloat(win.getComputedStyle(root).scrollPaddingTop) || 0
-        const margin = parseFloat(win.getComputedStyle(target).scrollMarginTop) || 0
-        if (at({ ...p, y: Math.max(0, p.y - padding - margin) })) return
-      }
-    }
+    if (saved?.position && atPosition(win, saved.position)) return
+    if (url.hash && atNativeAnchor(win)) return
     stop()
   }
   win.addEventListener("scroll", noteMovement, { passive: true, signal: listeners.signal })
@@ -235,7 +252,7 @@ export class ScrollHistory {
     this.scrollTimer = undefined
   }
 
-  restore(url: URL, saved?: ScrollPosition) {
+  restore(url: URL, saved?: ScrollPosition, initial = false) {
     this.cancelRestore()
     const win = this.win
     // Top does not depend on layout. Set it once at commit, with no retries.
@@ -248,19 +265,28 @@ export class ScrollHistory {
     const root = win.document.documentElement
     const anchor = root.style.overflowAnchor
     root.style.overflowAnchor = "none"
+    const listeners = new AbortController()
+    const target = saved ? undefined : readingTarget(win.document, url.hash, listeners.signal)
+    // A deferred script can run before the browser's own fragment scroll at
+    // DOMContentLoaded. Accept that initial alignment once, not as a reader drag.
+    let nativePending = initial && !!url.hash && !win.document.querySelector(":target")
     let applied: ScrollPosition | undefined
     const apply = () => {
       if (yieldIfMoved()) return
-      const p = scrollDestination(win, url, saved)
+      const p = saved ?? readingPosition(win, target?.())
       win.scrollTo({ left: p.x, top: p.y, behavior: "instant" })
       // Read the actual, possibly clamped position, not the requested one.
       applied = { x: win.scrollX, y: win.scrollY }
     }
     const timers: number[] = []
     let frame: number | undefined
-    const listeners = new AbortController()
     const yieldIfMoved = () => {
       if (!applied || (win.scrollX === applied.x && win.scrollY === applied.y)) return false
+      if (nativePending && atNativeAnchor(win)) {
+        nativePending = false
+        applied = { x: win.scrollX, y: win.scrollY }
+        return false
+      }
       // Layout shrink can clamp the viewport even with anchoring disabled.
       if (
         win.scrollX === Math.min(applied.x, root.scrollWidth - root.clientWidth) &&

@@ -132,8 +132,9 @@ test(
       })
       await page.waitForFunction(
         () =>
-          scrollY >= 2700 &&
-          Math.abs(document.getElementById("late")!.getBoundingClientRect().top) <= 1,
+          Math.abs(
+            document.getElementById("late")!.getBoundingClientRect().top - innerHeight * 0.35,
+          ) <= 1,
       )
     })
     await t.test("automatic scroll anchoring is not mistaken for a reader drag", async () => {

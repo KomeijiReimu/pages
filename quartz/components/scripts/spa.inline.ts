@@ -494,7 +494,7 @@ if (
   !readerHasControl &&
   (initialEntry.position?.x || initialEntry.position?.y || window.location.hash)
 )
-  scrollHistory.restore(new URL(window.location.href), initialEntry.position)
+  scrollHistory.restore(new URL(window.location.href), initialEntry.position, true)
 
 if (!customElements.get("route-announcer")) {
   const attrs = {

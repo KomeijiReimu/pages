@@ -51,6 +51,17 @@ test(
         )
         .join("\n")}\n<div style="height:1200px"></div>\n`,
     )
+    await mkdir(`${content}/notes`)
+    const repeated = "TwinNeedle9111"
+    // Both matches fit in one preview, but wrap many lines apart in the same paragraph.
+    await writeFile(
+      `${content}/notes/positions.md`,
+      `---\ntitle: Reading positions\n---\nStartEdge9111\n\n` +
+        "Introductory paragraph.\n\n".repeat(35) +
+        `${"正文开头".repeat(65)} ${repeated} ${"同段间隔".repeat(90)} ${repeated}\n\n` +
+        `\`\`\`text\n${"sample line\n".repeat(240)}DeepCode9111\n${"more code\n".repeat(80)}\`\`\`\n\n` +
+        "EndEdge9111\n",
+    )
     await run(
       "bun",
       ["run", "build", "-d", content, "-o", output, "--include-gitignored", "--concurrency=1"],
@@ -153,6 +164,45 @@ test(
       wait(
         "document.querySelector('.search-container.active .search-layout')?.getAttribute('aria-busy') === 'false' && document.querySelector('.search-container.active a.result-card')",
       )
+    const primary = async (query: string) => {
+      await fill(query)
+      await settled()
+      const [href]: string[] = JSON.parse(
+        await evaluate("return [document.querySelector('a.result-card').href]"),
+      )
+      assert.ok(href.startsWith(origin + "/notes/positions#qs:"), href)
+      return href
+    }
+    // Measure the rendered word, not the heading, paragraph, code block or a marker added by search.
+    const landed = (word: string, href: string, occurrence = 0, edge?: "start" | "end") =>
+      wait(`(() => {
+        const article = document.querySelector('article.popover-hint')
+        if (!article || location.href !== ${JSON.stringify(href)} ||
+            document.querySelector('.search-container.active, .komei-page-is-entering')) return false
+        const header = document.querySelector('.page header')
+        const inset = header && ['sticky', 'fixed'].includes(getComputedStyle(header).position)
+          ? Math.max(0, header.getBoundingClientRect().bottom) : 0
+        const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT)
+        const word = ${JSON.stringify(word)}
+        let skip = ${occurrence}
+        for (let node; node = walker.nextNode();) {
+          let at = -1
+          while ((at = node.data.indexOf(word, at + 1)) !== -1) {
+            if (skip-- > 0) continue
+            const range = document.createRange()
+            range.setStart(node, at)
+            range.setEnd(node, at + word.length)
+            const rect = range.getBoundingClientRect()
+            if (!rect.height || rect.top < inset || rect.bottom > innerHeight) return false
+            const ratio = (rect.top + rect.height / 2 - inset) / (innerHeight - inset)
+            const edge = ${JSON.stringify(edge)}
+            if (edge === 'start') return scrollY <= 2 && ratio <= 0.35
+            if (edge === 'end') return document.scrollingElement.scrollHeight - innerHeight - scrollY <= 2 && ratio >= 0.35
+            return ratio >= 0.30 && ratio <= 0.40
+          }
+        }
+        return false
+      })()`)
     const empty = () =>
       check(
         "!document.querySelector('.results-container')?.textContent.trim() && !document.querySelector('.preview-container')?.textContent.trim()",
@@ -173,8 +223,8 @@ test(
             "large-page tail has preview",
           )
           await check(
-            "[...document.querySelectorAll('a.result-card')].some(a => new URL(a.href).hash === '#tail-landing')",
-            "original heading ID retained",
+            "[...document.querySelectorAll('a.result-card')].some(a => a.pathname === '/large' && a.hash.startsWith('#qs:'))",
+            "body hit below Tail Landing has a precise link, not the preceding heading",
           )
           await browser("hover", "a.result-card:last-child")
           await check(
@@ -287,9 +337,7 @@ test(
             await wait(
               `document.body.dataset.slug === 'anchors' && decodeURIComponent(location.hash.slice(1)) === ${JSON.stringify(id)} && !!document.getElementById(${JSON.stringify(id)})`,
             )
-            await wait(
-              `document.getElementById(${JSON.stringify(id)}).getBoundingClientRect().top >= -2 && document.getElementById(${JSON.stringify(id)}).getBoundingClientRect().top <= 160`,
-            )
+            await landed(query, origin + "/anchors#" + encodeURIComponent(id))
             console.log(
               "Raw anchor landed:",
               id,
@@ -300,6 +348,97 @@ test(
           }
         },
       )
+      await t.test("preview links distinguish repeated words in one paragraph", async () => {
+        await open()
+        const first = await primary(repeated)
+        const links: string[] = JSON.parse(
+          await evaluate(
+            "return [...document.querySelectorAll('.preview-inner a.highlight')].map(a => a.href)",
+          ),
+        )
+        assert.equal(links.length, 2)
+        assert.equal(links[0], first)
+        const second = links[1]
+        assert.ok(second.startsWith(origin + "/notes/positions#qs:"))
+        assert.notEqual(second, first)
+        await check(
+          "document.querySelector('.preview-inner h2 a, .preview-inner a:has(h2)')?.href === location.origin + '/notes/positions'",
+          "preview title links to the original article",
+        )
+        await evaluate(`let native = false
+          window.addEventListener('click', event => {
+            native = !event.defaultPrevented
+            event.preventDefault()
+          }, {once:true})
+          document.querySelector('.preview-inner a.highlight').dispatchEvent(
+            new MouseEvent('click', {bubbles:true, cancelable:true, ctrlKey:true}))
+          if (!native || !document.querySelector('.search-container.active')) throw Error('modified preview click intercepted')
+          return true`)
+        await browser("click", ".preview-inner a.highlight:last-of-type")
+        await landed(repeated, second, 1)
+        await browser("press", "Control+k")
+        await primary(repeated)
+        await browser("click", ".preview-inner a.highlight:first-of-type")
+        await landed(repeated, first)
+
+        await browser("press", "Control+k")
+        await primary(repeated)
+        await browser("press", "ArrowDown")
+        const focused = `document.activeElement.matches('.preview-inner a.highlight') && document.activeElement.href === ${JSON.stringify(second)}`
+        for (let i = 0; i < 3; i++) {
+          await browser("press", "Tab")
+          if (JSON.parse(await evaluate(`return ${focused}`))) break
+        }
+        await check(focused, "Tab reaches the second preview hit")
+        await browser("press", "Enter")
+        await landed(repeated, second, 1)
+
+        await browser("open", origin + "/")
+        await browser("open", second)
+        await landed(repeated, second, 1)
+      })
+      await t.test("mobile card and Enter use the primary word and deep code line", async () => {
+        await open()
+        await browser("set", "viewport", "390", "844")
+        const first = await primary(repeated)
+        await browser("click", "a.result-card")
+        await landed(repeated, first)
+        await browser("set", "viewport", "1440", "1000")
+        await browser("press", "Control+k")
+        const code = await primary("DeepCode9111")
+        const highlightedCode = (selector: string) =>
+          wait(`(() => {
+            const [range] = CSS.highlights.get('quartz-hit') ?? []
+            if (range?.toString() !== 'DeepCode9111' ||
+                !range.startContainer.parentElement.closest(${JSON.stringify(selector)})) return false
+            const rect = range.getBoundingClientRect()
+            const ratio = (rect.top + rect.height / 2) / innerHeight
+            return rect.height > 0 && ratio >= 0.30 && ratio <= 0.40
+          })()`)
+        await browser("press", "Enter")
+        await highlightedCode("pre code")
+        await landed("DeepCode9111", code)
+
+        // Require a fresh jump into the hydrated line, not a leftover cue or scroll position.
+        await wait(`!CSS.highlights.has('quartz-hit') &&
+          [...document.querySelectorAll('[data-komei-chunk-body] [data-line]')].some(line => line.textContent === 'DeepCode9111')`)
+        await evaluate("window.scrollBy(0, 240); return true")
+        await browser("press", "Control+k")
+        assert.equal(await primary("DeepCode9111"), code)
+        await browser("press", "Enter")
+        await highlightedCode("[data-komei-chunk-body] [data-line]")
+        await wait("!CSS.highlights.has('quartz-hit')")
+      })
+      await t.test("hits at the document edges stop at the natural scroll limits", async () => {
+        for (const edge of ["start", "end"] as const) {
+          await open()
+          await browser("set", "viewport", "1440", "1800")
+          const word = edge === "start" ? "StartEdge9111" : "EndEdge9111"
+          const href = await primary(word)
+          await browser("press", "Enter")
+          await landed(word, href, 0, edge)
+        }
+      })
       await t.test(
         "initialization failure is not no-match and supports explicit retry",
         async () => {

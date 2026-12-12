@@ -225,10 +225,36 @@
           & .preview-inner {
             margin: 0 auto;
             width: min($pageWidth, 100%);
-          }
 
-          a[role="anchor"] {
-            background-color: transparent;
+            p {
+              white-space: pre-line;
+
+              &:has(a.highlight) {
+                cursor: pointer;
+              }
+            }
+
+            a {
+              color: inherit;
+              font-weight: inherit;
+              text-underline-offset: 0.18em;
+              user-select: text;
+
+              &.highlight,
+              &:hover {
+                text-decoration: underline solid var(--secondary);
+              }
+
+              &:hover,
+              &:focus-visible {
+                color: var(--secondary);
+              }
+
+              &:focus-visible {
+                outline: var(--komei-focus-ring);
+                outline-offset: 2px;
+              }
+            }
           }
         }
 

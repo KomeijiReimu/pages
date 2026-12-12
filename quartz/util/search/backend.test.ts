@@ -169,6 +169,19 @@ test("search corpus validates every shard before returning an index; schema/vers
   await assert.rejects(loadSearchEngine(manifest, manifestUrl, f.fetcher), /hash/)
   const wrongVersion = { schemaVersion: 1, contentVersion: "0".repeat(64), documents: [docs[1]] }
   assert.throws(() => assertShard(wrongVersion, manifest, 1), /version/)
+  for (const invalid of [{ block: -1 }, { block: 0, offset: 1 }, { offset: 0 }]) {
+    const paragraphs = [{ start: 0, end: 1, ...invalid }]
+    const documents = [{ ...docs[1], paragraphs }]
+    assert.throws(
+      () =>
+        assertShard(
+          { ...wrongVersion, contentVersion: manifest.contentVersion, documents },
+          manifest,
+          1,
+        ),
+      /offsets/,
+    )
+  }
   assert.throws(
     () =>
       assertShard(
@@ -213,6 +226,10 @@ test("search client shares one lazy worker, retries failed initialization, and r
     client.searchDocuments("中文末尾"),
   ])
   assert.ok(results.every((hits) => hits.length))
+  for (const [hit] of results) {
+    assert.match(hit.primary!, /^#qs:/)
+    assert.equal(hit.matches?.[0].hash, hit.primary)
+  }
   assert.equal(workers.length, 1)
   workers[0].silenceQueries = true
   const pending = client.searchDocuments("9111")
