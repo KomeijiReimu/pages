@@ -1,26 +1,44 @@
-// Shared English/CJK encoding, preserving punctuation tokens such as C++ and [.
+export const cjkCharacter = /[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af\u{20000}-\u{2a6df}]/u
+const tokenBoundary = new RegExp(`(${cjkCharacter.source})|\\s+`, "u")
+
+// Keep each captured CJK character and punctuation such as C++ and [.
 export function searchEncoder(str: string): string[] {
-  const tokens: string[] = []
-  let buffer = ""
-  const flush = () => {
-    if (buffer) tokens.push(buffer)
-    buffer = ""
+  return str.toLowerCase().split(tokenBoundary).filter(Boolean)
+}
+
+// These are candidate keys, not matches. Single characters keep short queries
+// searchable; adjacent pairs narrow longer identifiers without enumerating all
+// their substrings (a single URL or code token can be thousands of characters).
+export function searchKeys(value: string): string[] {
+  const keys = new Set<string>()
+  for (const word of new Set(searchEncoder(value))) {
+    const folded = word.toUpperCase()
+    for (let i = 0; i < folded.length; i++) {
+      keys.add(folded[i])
+      if (i) keys.add(folded.slice(i - 1, i + 1))
+    }
   }
-  for (const char of str.toLowerCase()) {
-    const code = char.codePointAt(0)!
-    const cjk =
-      (code >= 0x3040 && code <= 0x30ff) ||
-      (code >= 0x4e00 && code <= 0x9fff) ||
-      (code >= 0xac00 && code <= 0xd7af) ||
-      (code >= 0x20000 && code <= 0x2a6df)
-    if (cjk) {
-      flush()
-      tokens.push(char)
-    } else if (/\s/u.test(char)) flush()
-    else buffer += char
-  }
-  flush()
-  return tokens
+  return [...keys]
+}
+
+export const literal = (term: string) => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+
+// Rank both the results and the visible tags on a card before either is capped.
+export function tagRank(value: string, term: string) {
+  const tag = value.toLowerCase()
+  return tag === term ? 0 : tag.startsWith(term) ? 1 : tag.includes(term) ? 2 : Infinity
+}
+
+export function phrasePattern(query: string) {
+  return new RegExp(query.split(/\s+/u).map(literal).join("\\s+"), "iu")
+}
+
+export function highlightPattern(query: string) {
+  const words = query.split(/\s+/u)
+  const terms = [...new Set(words)].sort((a, b) => b.length - a.length).map(literal)
+  // Paragraphs, table cells and code lines must keep separate DOM targets.
+  if (words.length > 1) terms.unshift(words.map(literal).join("[^\\S\\r\\n\\t]+"))
+  return new RegExp(terms.join("|"), "giu")
 }
 
 export function parseSearchQuery(raw: string): { query: string; tag?: string; tagsOnly: boolean } {

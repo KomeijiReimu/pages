@@ -1,4 +1,5 @@
 import { FullSlug, resolveRelative } from "../../util/path"
+import { highlightPattern, parseSearchQuery, tagRank } from "../../util/search/encoder"
 import type { SearchHit } from "../../util/search/protocol"
 import { searchDocuments, resetSearchClient } from "./searchClient"
 
@@ -14,11 +15,8 @@ function highlightedText(text: string, query: string): DocumentFragment {
     fragment.append(text)
     return fragment
   }
-  const terms = [...new Set([query, ...query.split(/\s+/u)])]
-    .sort((a, b) => b.length - a.length)
-    .map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
   let cursor = 0
-  for (const match of text.matchAll(new RegExp(terms.join("|"), "giu"))) {
+  for (const match of text.matchAll(highlightPattern(query))) {
     const span = document.createElement("span")
     span.className = "highlight"
     span.textContent = match[0]
@@ -27,13 +25,6 @@ function highlightedText(text: string, query: string): DocumentFragment {
   }
   fragment.append(text.slice(cursor))
   return fragment
-}
-
-function queryParts(query: string) {
-  query = query.trim()
-  if (!query.startsWith("#")) return { text: query, tag: undefined }
-  const [tag, ...words] = query.slice(1).trim().split(/\s+/)
-  return { text: words.join(" "), tag }
 }
 
 function setupSearch(searchElement: Element, currentSlug: FullSlug) {
@@ -61,6 +52,7 @@ function setupSearch(searchElement: Element, currentSlug: FullSlug) {
   let currentHover: HTMLAnchorElement | null = null
   let returnTo: HTMLElement | null = null
   let currentQuery = ""
+  let revalidate = true
   let hits = new WeakMap<HTMLAnchorElement, SearchHit>()
 
   function invalidate() {
@@ -114,6 +106,7 @@ function setupSearch(searchElement: Element, currentSlug: FullSlug) {
     returnTo = opener ?? (active instanceof HTMLElement && active !== document.body ? active : null)
     invalidate()
     clearResults()
+    revalidate = true
     currentQuery = tags ? "#" : ""
     searchBar!.value = currentQuery
     searchLayout!.classList.remove("display-results")
@@ -156,7 +149,8 @@ function setupSearch(searchElement: Element, currentSlug: FullSlug) {
     currentHover = card
     card.classList.add("focus")
     if (!preview) return
-    const { text } = queryParts(currentQuery)
+    const { query, tagsOnly } = parseSearchQuery(currentQuery)
+    const text = tagsOnly ? "" : query
     const url = new URL(card.href)
     url.hash = ""
     const inner = document.createElement("div")
@@ -172,6 +166,7 @@ function setupSearch(searchElement: Element, currentSlug: FullSlug) {
 
     // Slice before splitting paragraphs: offsets include the original newlines.
     const matches = text ? hit.matches : undefined
+    let primary: HTMLAnchorElement | undefined
     let paragraph = document.createElement("p")
     const appendContext = (context: string) => {
       for (const [index, part] of context.split(/\n{2,}/).entries()) {
@@ -183,7 +178,7 @@ function setupSearch(searchElement: Element, currentSlug: FullSlug) {
       }
     }
     let cursor = 0
-    for (const { start, end, hash } of matches ?? []) {
+    for (const [index, { start, end, hash }] of (matches ?? []).entries()) {
       appendContext(hit.preview.slice(cursor, start))
       const link = document.createElement("a")
       url.hash = hash
@@ -192,6 +187,7 @@ function setupSearch(searchElement: Element, currentSlug: FullSlug) {
       link.draggable = false
       link.title = "在正文中查看"
       link.textContent = hit.preview.slice(start, end)
+      if (index === (hit.primaryIndex ?? 0)) primary = link
       paragraph.append(link)
       cursor = end
     }
@@ -199,10 +195,18 @@ function setupSearch(searchElement: Element, currentSlug: FullSlug) {
     if (paragraph.hasChildNodes()) inner.append(paragraph)
     preview.replaceChildren(inner)
     preview.scrollTop = 0
+    // Short lines near the end of a long note can put even a 900-character
+    // excerpt many screens above the first hit. Never scroll the page behind it.
+    if (primary && preview.clientHeight) {
+      const box = preview.getBoundingClientRect()
+      const rect = primary.getBoundingClientRect()
+      if (rect.bottom > box.bottom) preview.scrollTop = rect.top - box.top - box.height * 0.35
+    }
   }
 
   function resultCard(hit: SearchHit) {
-    const { text, tag } = queryParts(currentQuery)
+    const { query, tagsOnly } = parseSearchQuery(currentQuery)
+    const text = tagsOnly ? "" : query
     const card = document.createElement("a")
     card.className = "result-card"
     const url = new URL(resolveRelative(currentSlug, hit.slug as FullSlug), location.toString())
@@ -229,14 +233,16 @@ function setupSearch(searchElement: Element, currentSlug: FullSlug) {
       card.append(path)
     }
     card.append(title)
-    if (tag !== undefined && !text && hit.tags.length) {
+    if (tagsOnly && hit.tags.length) {
       const tags = document.createElement("ul")
       tags.className = "tags"
-      for (const value of hit.tags.slice(0, numTagResults)) {
+      const term = query.toLowerCase()
+      const visible = [...hit.tags].sort((a, b) => tagRank(a, term) - tagRank(b, term))
+      for (const value of visible.slice(0, numTagResults)) {
         const li = document.createElement("li")
         const p = document.createElement("p")
         p.textContent = `#${value}`
-        if (value.toLowerCase().includes(tag.toLowerCase())) p.className = "match-tag"
+        if (tagRank(value, term) < Infinity) p.className = "match-tag"
         li.append(p)
         tags.append(li)
       }
@@ -246,11 +252,12 @@ function setupSearch(searchElement: Element, currentSlug: FullSlug) {
     description.className = "card-description"
     // A hit near the end of a document can be the last word of its 200-character
     // snippet. Start the mobile excerpt close to the precise primary occurrence.
-    const primary = hit.matches?.find((match) => match.hash === hit.primary)
+    const primary = hit.matches?.[hit.primaryIndex ?? 0]
     if (primary) {
       const before = [...hit.preview.slice(0, primary.start)]
       const lead = before.slice(-14).join("")
-      const excerpt = lead + hit.preview.slice(primary.start, primary.end + 180)
+      const tail = [...hit.preview.slice(primary.end)].slice(0, 180).join("")
+      const excerpt = lead + hit.preview.slice(primary.start, primary.end) + tail
       if (before.length > 14) description.append("…")
       description.append(highlightedText(excerpt, text))
     } else description.append(highlightedText(hit.snippet, text))
@@ -295,7 +302,9 @@ function setupSearch(searchElement: Element, currentSlug: FullSlug) {
       querySequence === sequence &&
       container!.classList.contains("active")
     try {
-      const found = await searchDocuments(query, numSearchResults)
+      const refresh = revalidate
+      revalidate = false
+      const found = await searchDocuments(query, numSearchResults, refresh)
       if (!isCurrent()) return
       clearResults()
       if (!found.length) statusCard("没有找到结果。", "换个关键词再试试？")
@@ -316,9 +325,15 @@ function setupSearch(searchElement: Element, currentSlug: FullSlug) {
     const instance = epoch
     currentQuery = searchBar!.value
     clearResults()
-    const hasQuery = currentQuery.trim() !== ""
+    const input = currentQuery.trim()
+    const hasQuery = !!input && input !== "#"
     searchLayout!.classList.toggle("display-results", hasQuery)
     if (!hasQuery || composing) return
+    // Don't send a whole pasted document to the worker as a single pattern.
+    if (input.length > 900) {
+      statusCard("搜索内容过长。", "请缩短关键词，或分几次搜索。")
+      return
+    }
     statusCard("正在搜索…", "请稍候。")
     searchLayout!.setAttribute("aria-busy", "true")
     const query = currentQuery
@@ -346,15 +361,23 @@ function setupSearch(searchElement: Element, currentSlug: FullSlug) {
     const active = document.activeElement
     if (event.key === "Tab") {
       event.preventDefault()
-      if (active instanceof HTMLAnchorElement && results.contains(active)) selectResult(active)
+      // On the way back the preceding card's links do not exist until selected.
+      if (active instanceof HTMLAnchorElement && results.contains(active)) {
+        const previous = cards[cards.indexOf(active) - 1]
+        selectResult(event.shiftKey && previous ? previous : active)
+      } else if (event.shiftKey && active === closeButton && cards.length) {
+        selectResult(cards[cards.length - 1])
+      }
       const links = preview?.offsetWidth
         ? [...preview.querySelectorAll<HTMLAnchorElement>("a[href]")]
         : []
-      // Tab explores the selected note (or all cards on mobile). Keep a closed
-      // loop even before a query, during loading, and on empty/error screens.
+      // Keep every result reachable. The selected card's preview follows it
+      // in the tab order; focusing another card replaces that preview.
       const stops: HTMLElement[] = [searchBar!]
-      if (links.length && currentHover) stops.push(currentHover, ...links)
-      else stops.push(...cards)
+      for (const card of cards) {
+        stops.push(card)
+        if (card === currentHover) stops.push(...links)
+      }
       const retry = results.querySelector("button")
       if (retry) stops.push(retry)
       stops.push(closeButton!)

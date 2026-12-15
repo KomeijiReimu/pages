@@ -19,6 +19,8 @@ export type SearchHit = {
   preview: string
   anchor?: string
   primary?: string
+  // A native heading permalink and its precise preview link have different hashes.
+  primaryIndex?: number
   matches?: (TextRange & { hash: string })[]
 }
 export type SearchAsset = { url: string; sha256: string }
@@ -132,8 +134,13 @@ export function isSearchHit(v: unknown): v is SearchHit {
     (v.primary !== undefined && !fragment(v.primary))
   )
     return false
-  if (v.matches === undefined) return true
+  if (v.matches === undefined) return v.primaryIndex === undefined
   if (!Array.isArray(v.matches)) return false
+  if (
+    v.primaryIndex !== undefined &&
+    (!count(v.primaryIndex) || v.primaryIndex >= v.matches.length)
+  )
+    return false
   let end = 0
   for (const m of v.matches) {
     if (

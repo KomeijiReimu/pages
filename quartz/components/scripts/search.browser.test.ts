@@ -33,6 +33,21 @@ test(
       "---\ntitle: English reference\ntags: [reference]\n---\nEnglish searchable material.\n\n## Another Landing\n\nTailword9111 second result.\n",
     )
     await writeFile(
+      `${content}/package-guide.md`,
+      "---\ntitle: opencode+omo-slim\n---\n" +
+        "Package installation background.\n\n".repeat(80) +
+        "InstallProbe9111\n\n```text\n/tools/oh-my-opencode-slim@latest\n```\n\n" +
+        "Additional usage notes.\n\n".repeat(35),
+    )
+    await writeFile(
+      `${content}/body-only.md`,
+      "---\ntitle: A short description\n---\nA slim volume.\n",
+    )
+    await writeFile(
+      `${content}/short-lines.md`,
+      `---\ntitle: Short code lines\n---\n\n\`\`\`text\n${"abc\n".repeat(520)}pkg-TailVisibleX@latest\n\`\`\`\n`,
+    )
+    await writeFile(
       `${content}/literal.md`,
       `---\ntitle: ${JSON.stringify('<img src=x onerror="window.searchInjected=1"> Literal')}\ntags: [${JSON.stringify('<svg onload="window.searchInjected=1">')}]\n---\nLiteral C++ [ punctuation. Escaped &lt;script&gt;window.searchInjected=1&lt;/script&gt; text.\n`,
     )
@@ -106,7 +121,16 @@ test(
       }
       try {
         if (!extname(file)) file += ".html"
-        const body = await readFile(file)
+        let body = await readFile(file)
+        if (path === "/short-lines" && req.headers["sec-fetch-dest"] === "document") {
+          const script = `<script>
+            window.requestIdleCallback = function lowIdleBudget(callback) {
+              return setTimeout(() => callback({didTimeout: false, timeRemaining: () => 1}), 0)
+            }
+            window.cancelIdleCallback = id => clearTimeout(id)
+          </script>`
+          body = Buffer.from(body.toString().replace(/<head\b[^>]*>/i, `$&${script}`))
+        }
         const type = {
           ".html": "text/html",
           ".js": "text/javascript",
@@ -145,7 +169,25 @@ test(
             "--session",
             session,
             "eval",
-            "JSON.stringify({url:location.href,ui:document.querySelector('.search-container')?.outerHTML})",
+            `JSON.stringify({
+              url: location.href,
+              visibilityState: document.visibilityState,
+              scrollY,
+              innerHeight,
+              hasHighlight: CSS.highlights?.has('quartz-hit'),
+              code: [...document.querySelectorAll('article pre')].map(pre => {
+                const {top, height} = pre.getBoundingClientRect()
+                const lines = [...pre.querySelectorAll('[data-komei-chunk-body] [data-line]')]
+                return {
+                  top, height,
+                  chunks: pre.dataset.komeiCodeChunkCount,
+                  hydratedChunks: pre.dataset.komeiHydratedChunks,
+                  hydratedLines: lines.length,
+                  deepLineTop: lines.find(line => line.textContent === 'DeepCode9111')?.getBoundingClientRect().top,
+                }
+              }),
+              ui: document.querySelector('.search-container')?.outerHTML,
+            })`,
           ],
           options,
         ).catch(() => undefined)
@@ -338,6 +380,13 @@ test(
             "document.querySelector('.search-container.active .search-bar').value === '#'",
             "tag shortcut retained",
           )
+          await wait(
+            "document.querySelector('.search-container.active .search-layout')?.getAttribute('aria-busy') === 'false'",
+          )
+          await check(
+            "!document.querySelector('.search-container.active .results-container').textContent.includes('没有找到')",
+            "a bare # starts a tag search without reporting a failed lookup",
+          )
         },
       )
       await t.test(
@@ -418,6 +467,126 @@ test(
           }
         },
       )
+      await t.test(
+        "slim ranks a compound title first and links to just the word in code",
+        async () => {
+          await open()
+          for (const query of ["omo InstallProbe9111", "SLIM", "slim"]) {
+            await fill(query)
+            await settled().catch((cause) => {
+              throw new Error(`Expected results for ${query}`, { cause })
+            })
+            await check(
+              `document.querySelector('a.result-card').pathname === '/package-guide' &&
+              document.querySelector('.card-title').textContent === 'opencode+omo-slim'`,
+              `${query}: the compound title should rank first`,
+            )
+            if (query === "omo InstallProbe9111") {
+              await check(
+                `document.querySelector('.card-title .highlight')?.textContent === 'omo' &&
+                document.querySelector('.preview-inner a.highlight')?.textContent === 'InstallProbe9111'`,
+                "combine a title-only term with a body-only term beyond the opening preview",
+              )
+            } else {
+              await check(
+                `document.querySelector('.card-title .highlight')?.textContent === 'slim' &&
+                [...document.querySelectorAll('a.result-card')].some(a => a.pathname === '/body-only')`,
+                `${query}: highlight the title substring and retain the standalone body match`,
+              )
+            }
+          }
+          const [href]: string[] = JSON.parse(
+            await evaluate(`const link = document.querySelector('.preview-inner a.highlight')
+            if (link?.textContent !== 'slim' || !link.parentElement.textContent.includes('/tools/oh-my-opencode-slim@latest'))
+              throw Error('Expected a clickable slim inside the package path')
+            return [link.href]`),
+          )
+          assert.ok(href.startsWith(origin + "/package-guide#qs:"), href)
+          await browser("click", ".preview-inner a.highlight")
+          await wait(`(() => {
+          const [range] = CSS.highlights.get('quartz-hit') ?? []
+          return range?.toString() === 'slim' && range.startContainer.parentElement.closest('article pre code')
+        })()`).catch((cause) => {
+            throw new Error("Expected only slim to be highlighted in the package code", { cause })
+          })
+          await landed("slim", href)
+        },
+      )
+      await t.test("desktop Tab order and recovery from an oversized paste", async () => {
+        await open()
+        await fill("slim")
+        await settled()
+        await check(
+          "document.activeElement.matches('.search-bar') && document.querySelectorAll('a.result-card').length === 2",
+          "start the two-result focus cycle at the search input",
+        )
+        const secondCard = "a.result-card:nth-child(2).focus"
+        const stops = [
+          "a.result-card:first-child.focus",
+          ".preview-inner h2 a[href$='/package-guide']",
+          ".preview-inner a.highlight[href*='/package-guide#qs:']",
+          secondCard,
+          ".preview-inner h2 a[href$='/body-only']",
+          ".preview-inner a.highlight[href*='/body-only#qs:']",
+          ".search-close",
+          ".search-bar",
+        ]
+        for (const stop of stops) {
+          await tabTo(stop)
+          if (stop === secondCard) {
+            await check(
+              `document.querySelector('.preview-inner h2').textContent === document.activeElement.querySelector('h3').textContent &&
+                document.querySelector('.preview-inner a.highlight')?.href === document.activeElement.href`,
+              "the second card must update both preview title and hit before leaving the card",
+            )
+          }
+        }
+        for (const stop of stops.slice(0, -1).reverse()) await tabTo(stop, true)
+        await tabTo(".search-bar", true)
+
+        await evaluate(`const input = document.querySelector('.search-container.active .search-bar')
+          input.value = 'slim, '.repeat(10000)
+          input.dispatchEvent(new Event('input', {bubbles: true}))
+          return true`)
+        await wait(
+          "document.querySelector('.search-container.active .results-container')?.textContent.includes('请缩短关键词')",
+        )
+        await check(
+          "!document.querySelector('.results-container :is(button, [role=button], a.result-card)')",
+          "an oversized paste must clear previous results without offering a retry",
+        )
+        await fill("slim")
+        await settled()
+        await check(
+          `document.querySelector('a.result-card').pathname === '/package-guide' &&
+            !document.querySelector('.results-container').textContent.includes('请缩短关键词')`,
+          "shortening the pasted query must restore normal search results",
+        )
+      })
+      await t.test("desktop preview reveals a deep code hit without outer scroll", async () => {
+        await open()
+        const pageY = Number(await evaluate("return window.scrollY"))
+        await fill("TailVisibleX")
+        await settled()
+        await check(
+          `(() => {
+            const preview = document.querySelector('.preview-container')
+            const link = preview.querySelector('a.highlight')
+            if (link?.textContent !== 'TailVisibleX' || !link.hash.startsWith('#qs:') ||
+                link.href !== document.querySelector('a.result-card.focus')?.href) return false
+            const rect = link.getBoundingClientRect()
+            const box = preview.getBoundingClientRect()
+            return rect.height > 0 && rect.width > 0 && rect.top >= Math.max(0, box.top) &&
+              rect.bottom <= Math.min(innerHeight, box.bottom) && rect.left >= Math.max(0, box.left) &&
+              rect.right <= Math.min(innerWidth, box.right)
+          })()`,
+          "the initial preview must show the full TailVisibleX link without any interaction",
+        )
+        await check(
+          `window.scrollY === ${pageY} && [...document.querySelectorAll('.search-container.active, .search-space, .search-layout, .results-container')].every(el => el.scrollTop === 0)`,
+          "revealing the primary hit must scroll only the preview",
+        )
+      })
       await t.test("preview links distinguish repeated words in one paragraph", async () => {
         await open()
         const first = await primary(repeated)
@@ -517,6 +686,36 @@ test(
         await browser("press", "Enter")
         await highlightedCode("[data-komei-chunk-body] [data-line]")
         await wait("!CSS.highlights.has('quartz-hit')")
+      })
+      await t.test("SPA search after resize hydrates code on a low idle budget", async () => {
+        await browser("open", origin + "/short-lines")
+        await wait(`typeof window.spaNavigate === 'function' && document.querySelector('.results-container') &&
+          document.querySelector('article pre[data-komei-code-lazy][data-komei-hydrated-chunks]')`)
+        await check(
+          "window.requestIdleCallback.name === 'lowIdleBudget'",
+          "the short-lines document must install the low idle budget before the bundle runs",
+        )
+        await browser("press", "Control+k")
+        const href = await primary("DeepCode9111")
+        try {
+          await evaluate(`const card = document.querySelector('a.result-card')
+            window.__searchSpaSource = document
+            window.dispatchEvent(new Event('resize'))
+            card.click()
+            return true`)
+          await wait(
+            `location.href === ${JSON.stringify(href)} && document.body.dataset.slug === 'notes/positions'`,
+          )
+          await check(
+            "window.__searchSpaSource === document",
+            "the search click must use SPA navigation, not a full document reload",
+          )
+          await wait(`([...document.querySelectorAll('article [data-komei-chunk-body] [data-line]')]
+            .some(line => line.textContent === 'DeepCode9111'))`)
+          await landed("DeepCode9111", href)
+        } finally {
+          await evaluate("return delete window.__searchSpaSource")
+        }
       })
       await t.test("hits at the document edges stop at the natural scroll limits", async () => {
         for (const edge of ["start", "end"] as const) {

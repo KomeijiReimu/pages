@@ -1,5 +1,13 @@
 import FlexSearch from "flexsearch"
-import { parseSearchQuery, searchEncoder } from "./encoder"
+import {
+  cjkCharacter,
+  literal,
+  parseSearchQuery,
+  phrasePattern,
+  searchEncoder,
+  searchKeys,
+  tagRank,
+} from "./encoder"
 import {
   assertManifest,
   assertShard,
@@ -9,56 +17,74 @@ import {
 } from "./protocol"
 import { searchHit } from "./snippet"
 
-type IndexedDocument = { id: number; title: string; content: string; tags: string[] }
-
 export class SearchEngine {
-  private index = new FlexSearch.Document<IndexedDocument>({
-    encode: searchEncoder,
-    document: {
-      id: "id",
-      tag: "tags",
-      index: [
-        { field: "title", tokenize: "forward" },
-        { field: "content", tokenize: "forward" },
-        { field: "tags", tokenize: "forward" },
-      ],
-    },
-  })
+  private index = new FlexSearch.Index({ encode: searchKeys, tokenize: "strict" })
 
   constructor(private documents: SearchDocument[]) {
-    documents.forEach((doc, id) =>
-      this.index.add({
-        id,
-        title: doc.title,
-        content: doc.text,
-        tags: doc.tags.map((t) => t.toLowerCase()),
-      }),
-    )
+    // A query can mention the title and a word that only occurs in the body.
+    documents.forEach((doc, id) => this.index.add(id, `${doc.title}\n${doc.text}`))
   }
 
   search(raw: string, limit = 8) {
-    const parsed = parseSearchQuery(raw)
-    if (!parsed.query) return []
+    const { query, tag, tagsOnly } = parseSearchQuery(raw)
+    if (!query) return []
     const max = Number.isFinite(limit) ? Math.max(1, Math.min(100, Math.floor(limit))) : 8
-    // Query fields independently: FlexSearch's tag + multi-field resolver can
-    // intersect title/content, losing body-only matches under an exact tag.
-    const fields: ("tags" | "title" | "content")[] = parsed.tagsOnly
-      ? ["tags"]
-      : ["title", "content"]
-    const results = fields.flatMap((field) =>
-      this.index.search({
-        query: parsed.query,
-        limit: max,
-        index: [field],
-        ...(parsed.tag ? { tag: { tags: parsed.tag } } : {}),
-      }),
-    )
-    const ids = new Set<number>()
-    for (const field of ["title", "content", "tags"]) {
-      for (const result of results)
-        if (result.field === field) for (const id of result.result) ids.add(Number(id))
+    if (tagsOnly) {
+      const term = query.toLowerCase()
+      return this.documents
+        .map((doc) => ({ doc, rank: Math.min(...doc.tags.map((tag) => tagRank(tag, term))) }))
+        .filter(({ rank }) => rank < Infinity)
+        .sort((a, b) => a.rank - b.rank)
+        .slice(0, max)
+        .map(({ doc }) => searchHit(doc, raw))
     }
-    return [...ids].slice(0, max).map((id) => searchHit(this.documents[id], raw))
+
+    // Verify candidates on the same unmodified strings used by the highlighter.
+    // Apply the limit *after* verification: common fragments can fill every slot.
+    const phrase = phrasePattern(query)
+    const words = query.split(/\s+/u)
+    const terms = [...new Set(words)].map((term) => new RegExp(literal(term), "iu"))
+    const ranked: { doc: SearchDocument; rank: number }[] = []
+    const candidates = this.index.search(query, { limit: this.documents.length })
+    const partial: SearchDocument[] = []
+    for (const id of candidates) {
+      const doc = this.documents[Number(id)]
+      if (tag && !doc.tags.some((value) => value.toLowerCase() === tag)) continue
+      const title = phrase.exec(doc.title)
+      if (title) {
+        ranked.push({
+          doc,
+          rank: title[0].length === doc.title.length ? 0 : title.index === 0 ? 1 : 2,
+        })
+      } else if (words.length > 1 && terms.every((term) => term.test(doc.title))) {
+        ranked.push({ doc, rank: 3 })
+      } else if (phrase.test(doc.text)) {
+        ranked.push({ doc, rank: 4 })
+      } else if (
+        words.length > 1 &&
+        terms.every((term) => term.test(doc.title) || term.test(doc.text))
+      ) {
+        ranked.push({ doc, rank: 5 })
+      } else if (words.length === 1 && !ranked.length) partial.push(doc)
+    }
+    // Preserve the existing CJK character fallback only when no literal match
+    // exists. Unordered character matches must never displace a real phrase.
+    if (!ranked.length && partial.length) {
+      const tokens = searchEncoder(query)
+      if (tokens.length > 1 && tokens.every((token) => cjkCharacter.test(token))) {
+        for (const doc of partial) {
+          if (
+            tokens.every((token) => doc.title.includes(token)) ||
+            tokens.every((token) => doc.text.includes(token))
+          )
+            ranked.push({ doc, rank: 6 })
+        }
+      }
+    }
+    return ranked
+      .sort((a, b) => a.rank - b.rank)
+      .slice(0, max)
+      .map(({ doc }) => searchHit(doc, raw))
   }
 }
 

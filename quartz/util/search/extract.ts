@@ -13,9 +13,15 @@ const blocks = new Set([
   "tr",
   "pre",
   "blockquote",
+  "details",
+  "summary",
+  "dl",
+  "dt",
+  "dd",
+  "figcaption",
   "hr",
 ])
-const containers = new Set(["td", "th", "dt", "dd", "figcaption", "summary"])
+const containers = new Set(["td", "th"])
 type Block = { node: Element; start: number; index?: number }
 type Output = Pick<SearchDocument, "paragraphs" | "headings"> & { parts: string[] }
 
@@ -46,7 +52,9 @@ function walkSearchTree(tree: Root, output?: Output) {
     length += value.length
     last = value.at(-1) ?? last
   }
-  const text = (value: string, block?: Block) => {
+  const text = (raw: string, block?: Block) => {
+    // The HTML parser normalizes line endings before the browser counts offsets.
+    const value = raw.replace(/\r\n?/g, "\n")
     if (block && block.index === undefined && /\S/u.test(value)) {
       block.index = next++
       if (!output) block.node.properties["data-qs"] = block.index.toString(36)

@@ -1,27 +1,51 @@
-import { parseSearchQuery } from "./encoder"
+import { highlightPattern, literal, parseSearchQuery, phrasePattern } from "./encoder"
 import { searchHash } from "./location"
 import type { SearchDocument, SearchHit } from "./protocol"
-
-const literal = (term: string) => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 
 export function searchHit(doc: SearchDocument, raw: string): SearchHit {
   const { query, tagsOnly } = parseSearchQuery(raw)
   // Match the original UTF-16 string: lowercasing can change offsets (e.g. İ).
   // The encoder's individual CJK characters are for recall, not navigation.
-  const terms = [...new Set([query, ...query.split(/\s+/u)])].sort((a, b) => b.length - a.length)
-  const pattern = new RegExp(terms.map(literal).join("|"), "giu")
-  const match =
-    tagsOnly || !query
-      ? null
-      : (new RegExp(literal(query), "iu").exec(doc.text) ??
-        (terms.length > 1 ? pattern.exec(doc.text) : null))
-  const at = match?.index ?? 0
+  const pattern = highlightPattern(query)
+  // Source labels in embeds have no stable address. Keep their excerpt only
+  // when there is no real occurrence anywhere in the rendered article.
+  let fallback: number | undefined
+  const locate = (regex: RegExp) => {
+    let i = 0
+    for (const m of doc.text.matchAll(regex)) {
+      fallback ??= m.index
+      while (doc.paragraphs[i]?.end <= m.index) i++
+      const p = doc.paragraphs[i]
+      if (!p) break
+      if (p.start <= m.index) return m.index
+    }
+  }
+  let primary: number | undefined
+  if (query && !tagsOnly) {
+    const words = query.split(/\s+/u)
+    if (words.length > 1) {
+      // A phrase may span paragraphs. Choose its start here, and only link
+      // individual DOM ranges below. Otherwise show what the title didn't.
+      primary = locate(new RegExp(phrasePattern(query), "giu"))
+      if (primary === undefined) {
+        const missing = words.filter((word) => !new RegExp(literal(word), "iu").test(doc.title))
+        if (missing.length && missing.length < words.length)
+          primary = locate(new RegExp(missing.map(literal).join("|"), "giu"))
+      }
+    }
+    primary ??= locate(pattern) ?? fallback
+  }
+  const at = primary ?? 0
+  pattern.lastIndex = at
+  const match = primary === undefined ? null : pattern.exec(doc.text)
   const paragraph = doc.paragraphs.find((p) => p.start <= at && p.end > at)
   const window = (size: number) => {
     let start = Math.max(0, at - Math.floor(size / 4))
     if (paragraph && at - paragraph.start < size / 2) start = paragraph.start
-    const end = Math.min(doc.text.length, start + size)
+    let end = Math.min(doc.text.length, start + size)
     start = Math.max(0, Math.min(start, end - size))
+    if (/[\uDC00-\uDFFF]/.test(doc.text.charAt(start))) start++
+    if (/[\uD800-\uDBFF]/.test(doc.text.charAt(end - 1))) end--
     const trimmed = doc.text.slice(start, end).trimStart()
     return { start: end - trimmed.length, text: trimmed.trimEnd() }
   }
@@ -59,7 +83,10 @@ export function searchHit(doc: SearchDocument, raw: string): SearchHit {
     }
     if (!hash) return
     // Cards retain native heading links; preview links distinguish each occurrence.
-    if (start === at || !hit.primary) hit.primary = headingHash ?? hash
+    if (start === at || !hit.primary) {
+      hit.primary = headingHash ?? hash
+      if (end <= preview.start + preview.text.length) hit.primaryIndex = matches.length
+    }
     if (end <= preview.start + preview.text.length)
       matches.push({ start: start - preview.start, end: end - preview.start, hash })
   }

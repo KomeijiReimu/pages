@@ -155,3 +155,111 @@ test("tag-only, title-only and token-only recall do not invent body locations", 
     assert.equal(hit.anchor, undefined)
   }
 })
+
+test("line endings use browser offsets and separate HTML blocks do not fuse words", () => {
+  const doc = extractSearchDocument(
+    {
+      type: "root",
+      children: [
+        element("p", [text("alpha\r\nslim\rend")]),
+        element("dl", [element("dt", [text("sl")]), element("dd", [text("im")])]),
+        element("details", [element("summary", [text("docs")]), text("slim")]),
+      ],
+    },
+    metadata,
+  )
+  assert.equal(doc.text, "alpha\nslim\nend\nsl\nim\ndocs\nslim\n")
+  const hit = searchHit(doc, "slim")
+  assert.equal(hit.primary, searchHash("0", 6, 4, "slim"))
+  assert.equal(hit.matches?.length, 2)
+  assert.equal(hit.matches?.[1].hash, searchHash("4", 4, 4, "slim"))
+  assert.equal(searchHit(doc, "end").primary, searchHash("0", 11, 3, "end"))
+})
+
+test("prefer locatable words and adjacent phrases without linking synthetic whitespace", () => {
+  const source = element("blockquote", [element("p", [text("slim")])], {
+    className: ["transclude"],
+  })
+  const doc = extractSearchDocument(
+    {
+      type: "root",
+      children: [
+        source,
+        element("p", [text("foo " + "x".repeat(1200))]),
+        element("p", [text("slim foo   bar")]),
+        element("p", [text("baz")]),
+      ],
+    },
+    metadata,
+  )
+  assert.equal(searchHit(doc, "slim").primary, searchHash("1", 0, 4, "slim"))
+  for (const query of ["foo bar", "foo  bar", "foo\tbar"]) {
+    const hit = searchHit(doc, query)
+    assert.equal(hit.primary, searchHash("1", 5, 9, "foo   bar"))
+    assert.match(hit.snippet, /foo   bar/)
+  }
+  const hit = searchHit(doc, "bar baz")
+  assert.deepEqual(
+    hit.matches?.map((m) => m.hash),
+    [searchHash("1", 11, 3, "bar"), searchHash("2", 0, 3, "baz")],
+  )
+  assert.equal(isSearchHit({ ...hit, primaryIndex: 2 }), false)
+  assert.equal(isSearchHit({ ...hit, primaryIndex: -1 }), false)
+})
+
+test("the primary preview link follows a native heading and respects Unicode boundaries", () => {
+  const doc = extractSearchDocument(
+    {
+      type: "root",
+      children: [element("p", [text("foo")]), element("h2", [text("foo bar")], { id: "heading" })],
+    },
+    metadata,
+  )
+  const hit = searchHit(doc, "foo bar")
+  assert.equal(hit.primary, "#heading")
+  assert.equal(hit.primaryIndex, 1)
+  assert.equal(hit.matches?.[1].hash, searchHash("1", 0, 7, "foo bar", "heading"))
+  for (const length of [49, 224]) {
+    const source = "x".repeat(500) + "😀" + "a".repeat(length) + "slim" + "b".repeat(1200)
+    const result = searchHit(
+      extractSearchDocument({ type: "root", children: [element("p", [text(source)])] }, metadata),
+      "slim",
+    )
+    for (const excerpt of [result.preview, result.snippet])
+      assert.doesNotMatch(excerpt, /[\uD800-\uDFFF]/u)
+    const match = result.matches![0]
+    assert.equal(result.preview.slice(match.start, match.end), "slim")
+  }
+})
+
+test("an embedded label cannot outrank a real phrase or hide an earlier body term", () => {
+  const source = element("blockquote", [element("a", [text("slim config")])], {
+    className: ["transclude"],
+  })
+  const gap = element("p", [text("x".repeat(1200))])
+  const single = element("p", [text("slim")])
+  const phrase = element("p", [text("slim config")])
+  const hit = (children: Root["children"]) =>
+    searchHit(extractSearchDocument({ type: "root", children }, metadata), "slim config")
+  assert.equal(hit([single, gap, source]).primary, searchHash("0", 0, 4, "slim"))
+  assert.equal(hit([source, single, gap, phrase]).primary, searchHash("2", 0, 11, "slim config"))
+  assert.equal(hit([source]).primary, undefined)
+})
+
+test("a repeated note title does not bury the body-only part of a multiword query", () => {
+  const doc = extractSearchDocument(
+    {
+      type: "root",
+      children: [
+        element("h1", [text("slim")], { id: "slim" }),
+        element("p", [text("x".repeat(1200))]),
+        element("p", [text("config")]),
+      ],
+    },
+    { ...metadata, title: "slim" },
+  )
+  assert.equal(searchHit(doc, "slim").primary, "#slim")
+  const combined = searchHit(doc, "slim config")
+  assert.equal(combined.primary, searchHash("2", 0, 6, "config", "slim"))
+  assert.match(combined.snippet, /config/)
+})
