@@ -24,6 +24,7 @@ export function createSearchClient(options: ClientOptions = {}) {
   let generation = 0
   let nextId = 0
   let worker: SearchWorker | undefined
+  let loadedVersion: string | undefined
   let dispose: (() => void) | undefined
   let controller: AbortController | undefined
   let initialization: Promise<void> | undefined
@@ -45,6 +46,11 @@ export function createSearchClient(options: ClientOptions = {}) {
     rejectInitialization?.(error)
     rejectInitialization = undefined
     initialization = undefined
+    releaseWorker(error)
+  }
+
+  function releaseWorker(error: Error) {
+    loadedVersion = undefined
     worker?.terminate()
     worker = undefined
     dispose?.()
@@ -71,8 +77,9 @@ export function createSearchClient(options: ClientOptions = {}) {
     })
   }
 
-  function ready(): Promise<void> {
+  function ready(revalidate: boolean): Promise<void> {
     if (initialization) return initialization
+    if (loadedVersion && !revalidate) return Promise.resolve()
     const token = generation
     controller = new AbortController()
     const signal = controller.signal
@@ -82,12 +89,22 @@ export function createSearchClient(options: ClientOptions = {}) {
         () => reset(new Error("Search initialization timed out")),
         options.timeoutMs ?? 60_000,
       )
+      const complete = () => {
+        clearTimeout(initializationTimer)
+        rejectInitialization = undefined
+        initialization = undefined
+        resolve()
+      }
       const initialize = async () => {
         const manifestUrl = options.manifestUrl ?? new URL(searchManifestPath, location.href).href
         const response = await fetcher(manifestUrl, { cache: "no-cache", signal })
         if (!response.ok) throw new Error(`Search manifest request failed (${response.status})`)
         const manifest: unknown = await response.json()
         assertManifest(manifest)
+        if (token !== generation) return
+        const version = `${manifest.contentVersion}:${manifest.worker.sha256}`
+        if (version === loadedVersion) return complete()
+        if (worker) releaseWorker(new Error("Search index changed"))
         const source = await fetchAsset(manifest.worker, manifestUrl, (input, init) =>
           fetcher(input, { ...init, signal }),
         )
@@ -109,7 +126,7 @@ export function createSearchClient(options: ClientOptions = {}) {
         worker = created.worker
         dispose = created.dispose
         worker.onmessage = (event: MessageEvent<unknown>) => {
-          if (token !== generation) return
+          if (worker !== created.worker) return
           const response = event.data as SearchResponse
           if (!response || !Number.isSafeInteger(response.id))
             return reset(new Error("Invalid search worker response"))
@@ -128,17 +145,16 @@ export function createSearchClient(options: ClientOptions = {}) {
           item.resolve(response)
         }
         worker.onerror = () => {
-          if (token === generation) reset(new Error("Search worker crashed"))
+          if (worker === created.worker) reset(new Error("Search worker crashed"))
         }
         worker.onmessageerror = () => {
-          if (token === generation) reset(new Error("Search worker message failed"))
+          if (worker === created.worker) reset(new Error("Search worker message failed"))
         }
         const answer = await send({ type: "init", id: ++nextId, manifest, manifestUrl })
         if (answer.type !== "ready") throw new Error("Search initialization did not complete")
         if (token !== generation) return
-        clearTimeout(initializationTimer)
-        rejectInitialization = undefined
-        resolve()
+        loadedVersion = version
+        complete()
       }
       void initialize().catch((error) => {
         if (token === generation)
@@ -149,10 +165,10 @@ export function createSearchClient(options: ClientOptions = {}) {
   }
 
   return {
-    async searchDocuments(query: string, limit?: number): Promise<SearchHit[]> {
+    async searchDocuments(query: string, limit?: number, revalidate = false): Promise<SearchHit[]> {
       if (!query.trim()) return []
       const token = generation
-      await ready()
+      await ready(revalidate)
       if (token !== generation) throw new Error("Search request was reset")
       const answer = await send({ type: "search", id: ++nextId, query, limit })
       if (answer.type !== "result") throw new Error("Search query did not complete")

@@ -242,6 +242,120 @@ test("search client shares one lazy worker, retries failed initialization, and r
   client.resetSearchClient()
 })
 
+test("search client shares manifest revalidation and reuses unchanged worker and shards", async () => {
+  const f = await fixtureFetcher()
+  const workers: InProcessWorker[] = []
+  const client = createSearchClient({
+    manifestUrl,
+    fetcher: (input, init) => {
+      if (String(input) === manifestUrl) assert.equal(init?.cache, "no-cache")
+      return f.fetcher(input, init)
+    },
+    workerFactory: () => {
+      const worker = new InProcessWorker(f.fetcher)
+      workers.push(worker)
+      return { worker: worker as unknown as SearchWorker, dispose() {} }
+    },
+  })
+  const reopen = () => client.searchDocuments("9111", undefined, true)
+  await Promise.all([reopen(), reopen()])
+  assert.equal(f.requests.length, 2 + f.assets.manifest.shards.length)
+  f.requests.length = 0
+  await client.searchDocuments("   ", undefined, true)
+  await client.searchDocuments("中文末尾")
+  assert.equal(f.requests.length, 0)
+  const results = await Promise.all([reopen(), reopen(), client.searchDocuments("LASTCODE_12000")])
+  assert.ok(results.every((hits) => hits.length))
+  await client.searchDocuments("9111", 1, false)
+  assert.deepEqual(f.requests, [new URL(manifestUrl).pathname])
+  assert.equal(workers.length, 1)
+  assert.equal(workers[0].terminated, false)
+  client.resetSearchClient()
+})
+
+test("search client replaces the index on content or worker changes and rejects old queries", async () => {
+  const f = await fixtureFetcher()
+  const workers: InProcessWorker[] = []
+  let disposed = 0
+  const client = createSearchClient({
+    manifestUrl,
+    fetcher: f.fetcher,
+    timeoutMs: 1000,
+    workerFactory: () => {
+      const worker = new InProcessWorker(f.fetcher)
+      workers.push(worker)
+      return { worker: worker as unknown as SearchWorker, dispose: () => disposed++ }
+    },
+  })
+  assert.deepEqual(await client.searchDocuments("slim"), [])
+  const next = await buildSearchAssets([{ ...docs[1], slug: "new/content", title: "slim" }])
+  assert.equal(next.manifest.worker.sha256, f.assets.manifest.worker.sha256)
+  for (const [name, body] of next.files) f.files.set(name, body)
+  workers[0].silenceQueries = true
+  const rejected = assert.rejects(client.searchDocuments("9111"), /index changed/)
+  await new Promise((resolve) => setImmediate(resolve))
+  const results = await Promise.all([
+    client.searchDocuments("slim", undefined, true),
+    client.searchDocuments("slim"),
+  ])
+  await rejected
+  assert.ok(results.every((hits) => hits[0]?.slug === "new/content"))
+  assert.equal(workers.length, 2)
+  assert.ok(workers[0].terminated)
+  assert.equal(disposed, 1)
+
+  workers[0].crash()
+  assert.equal(workers[1].terminated, false, "late errors from the old worker are ignored")
+  const source = new TextEncoder().encode("// updated worker")
+  const hash = await sha256(source)
+  const worker = { url: `worker.${hash}.js`, sha256: hash }
+  f.files.set(worker.url, source)
+  f.files.set("manifest.json", JSON.stringify({ ...next.manifest, worker }))
+  assert.equal((await client.searchDocuments("slim", 1, true))[0].slug, "new/content")
+  assert.equal(workers.length, 3)
+  assert.ok(workers[1].terminated)
+  assert.equal(disposed, 2)
+  client.resetSearchClient()
+})
+
+test("search client rejects failed revalidation, retries, and ignores a late manifest after reset", async () => {
+  const f = await fixtureFetcher()
+  let release: (response: Response) => void = () => {}
+  const gate = new Promise<Response>((resolve) => {
+    release = resolve
+  })
+  let gated = false
+  const client = createSearchClient({
+    manifestUrl,
+    fetcher: (input, init) =>
+      gated && String(input) === manifestUrl ? gate : f.fetcher(input, init),
+    workerFactory: () => ({
+      worker: new InProcessWorker(f.fetcher) as unknown as SearchWorker,
+      dispose() {},
+    }),
+  })
+  await client.searchDocuments("9111")
+  f.files.delete("manifest.json")
+  await Promise.all([
+    assert.rejects(client.searchDocuments("9111", undefined, true), /404/),
+    assert.rejects(client.searchDocuments("9111"), /404/),
+  ])
+  f.files.set("manifest.json", JSON.stringify(f.assets.manifest))
+  assert.ok((await client.searchDocuments("9111")).length)
+  gated = true
+  const pending = client.searchDocuments("9111", undefined, true)
+  client.resetSearchClient()
+  await assert.rejects(pending, /reset/)
+  gated = false
+  await client.searchDocuments("9111")
+  f.requests.length = 0
+  release(new Response(JSON.stringify({ ...f.assets.manifest, contentVersion: "0".repeat(64) })))
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.ok((await client.searchDocuments("9111")).length)
+  assert.equal(f.requests.length, 0)
+  client.resetSearchClient()
+})
+
 test("search worker/client crashes, timeouts and invalid worker hashes reject, then can retry", async () => {
   const f = await fixtureFetcher()
   const workers: InProcessWorker[] = []
