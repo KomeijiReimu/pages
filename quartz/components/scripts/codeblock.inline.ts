@@ -48,6 +48,7 @@
       }
     | undefined
   let idleHandle: IdleCallbackHandle | undefined
+  let lowBudgetSince: number | undefined
   let scrollStopTimer: number | undefined
   let resizeStopTimer: number | undefined
   let deferredWorkTimer: number | undefined
@@ -702,7 +703,7 @@
 
   function scheduleWork() {
     if (idleHandle !== undefined) return
-    idleHandle = idle(processQueue)
+    idleHandle = idle(processQueue, { timeout: 500 })
   }
 
   function scheduleDeferredWork(delay = 260) {
@@ -722,8 +723,15 @@
       return true
     }
     if (isHugeCodePage && performance.now() - lastScrollAt < 900) return true
-    if (!deadline.didTimeout && deadline.timeRemaining() < (isHugeCodePage ? 4 : 8)) return true
-    return isHugeCodePage && performance.now() - startedAt > 4
+    if (isHugeCodePage && performance.now() - startedAt > 4) return true
+    // A busy display can keep delivering short idle callbacks before their
+    // timeout. Once the reader has stopped, let one queued item make progress.
+    if (!deadline.didTimeout && deadline.timeRemaining() < (isHugeCodePage ? 4 : 8)) {
+      lowBudgetSince ??= startedAt
+      if (startedAt - lowBudgetSince < 300) return true
+    }
+    lowBudgetSince = undefined
+    return false
   }
 
   function processQueue(deadline: IdleDeadlineLike) {
@@ -867,6 +875,7 @@
     window.clearTimeout(activeImageTimer)
     activeImageTimer = undefined
     backoffUntil = 0
+    lowBudgetSince = undefined
     closeImageDialog()
 
     setupImageDetailTargets()
@@ -1000,6 +1009,10 @@
       document.removeEventListener("keydown", onImageOpen)
       window.clearTimeout(scrollStopTimer)
       window.clearTimeout(resizeStopTimer)
+      // The cancelled callbacks belong to the old page. Their yield flags
+      // must not block coloring the next search target indefinitely.
+      userIsScrolling = false
+      viewportIsChanging = false
       window.clearTimeout(deferredWorkTimer)
       window.clearTimeout(activeImageTimer)
       deferredWorkTimer = undefined
